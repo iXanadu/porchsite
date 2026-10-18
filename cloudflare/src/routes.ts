@@ -1,4 +1,4 @@
-import {projectsCards,withArticleProjection,articleProjection} from './public-projection';
+import {projectsCards,withArticleProjection,articleProjection,markdownRequest} from './public-projection';
 import type {ArticleProjection} from './public-projection';
 import {readRevision,initialFacts} from './content-revision';
 import {dailyOwnerAuthorized,optionalD1} from './daily-limit';
@@ -1286,13 +1286,13 @@ async function readerPage(req:Request,env:Env,grant:()=>Promise<void>):Promise<R
  const path=new URL(req.url).pathname;
  const themed=await themedPage(req,env,path,grant);if(themed)return themed;
  const view=await contentView(req,env,false,grant),origin=new URL(req.url).origin;
- if(path==='/')return site.home(view,origin);
+ if(path==='/')return site.home(view,origin,projectsCards(req));
  const entry=site.entryPage(view,path,origin);if(entry)return entry;
  return await notFoundPage(req,env,grant);
  }catch(error){if(error instanceof ApiError)return ownerPage("Problem",html`<h1>Something's wrong</h1><p>${error.message}</p>`,{status:error.status});throw error;}
 }
 async function renderPrivateAgent(req:Request,env:Env,grant:()=>Promise<void>):Promise<Response>{
- const path=new URL(req.url).pathname,read=(r:Request)=>readerPage(new Request(r.url,{method:'GET'}),env,grant);
+ const path=new URL(req.url).pathname,read=(r:Request)=>{const clean=new Request(r.url,{method:'GET'});return readerPage(projectsCards(r)?markdownRequest(clean):clean,env,grant);};
  if(path!=='/llms.txt'&&!/\/index\.md$/.test(path)&&representationForPrivate(req.headers.get('Accept'))==='html')return read(req);
  return agentPage(req,read,async()=>{
   const v=await contentView(req,env,false,grant);

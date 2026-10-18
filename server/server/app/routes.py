@@ -2233,7 +2233,7 @@ async def reader_page(req,cx,grant):
         themed=await themed_page(req,cx,path,grant)
         if themed is not None:return themed
         view=await content_view(req,cx,grant=grant);origin=origin_of(req)
-        if path=='/':return builtin.home(view,origin)
+        if path=='/':return builtin.home(view,origin,projects_cards(req))
         entry=builtin.entry_page(view,path,origin)
         if entry is not None:return entry
         return await not_found_page(req,cx,grant)
