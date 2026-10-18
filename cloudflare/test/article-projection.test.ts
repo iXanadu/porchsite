@@ -64,3 +64,14 @@ it('af_jsonld_visible_fields script delimiters and hidden precision remain inert
  expect(block.match(/<script/g)).toHaveLength(1);expect(block).not.toContain('bad()</script>');
  const ld=JSON.parse(block.slice(35,-9));expect(ld.headline).toBe(e.title);expect(ld).not.toHaveProperty('datePublished');
 });
+
+import fixture from '../../spec/fixtures/article-projection.json';
+import {projectRenderedCard} from '../src/agent-markdown';
+for(const card of fixture.cards)it('af_markdown_card_items shared '+card.name,()=>{
+ const container='list' in card&&card.list?'ul':'main';
+ const md=markdownDocument('<'+container+'>'+projectRenderedCard(card.html)+'</'+container+'>',origin,false).markdown;
+ expect(md.split('\n').filter(line=>line.startsWith('- '))).toEqual([card.line]);
+ for(const field of card.extra??[])expect(md).toContain(field);
+ for(const field of card.absent??[])expect(md).not.toContain(field);
+ expect(md).not.toContain('data-sk-projection');
+});

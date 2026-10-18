@@ -1,0 +1,62 @@
+"""Public article/card bytes converge without private or draft fields."""
+import json
+import re
+from dataclasses import replace
+import pytest
+from server.app import content,approvals,agent_traffic
+from .conftest import TABLES
+ORIGIN='https://site.example'
+ACTOR='assistant:test'
+
+
+@pytest.fixture(autouse=True)
+async def clear(db):
+    agent_traffic.reset(db)
+    await db.execute(f'TRUNCATE {TABLES} RESTART IDENTITY')
+
+
+async def seed(db):
+    site=await content.create_item(db,ACTOR,'site',{'title':'Published site','theme':'personal-homepage','sections':['journal','cards'],'owner_name':'Approved owner'},None)
+    entry=await content.create_item(db,ACTOR,'entry',{'title':'Published entry','date':'2026-10-17','summary':'Visible entry summary','body':'Visible body'},None)
+    cards=[]
+    for name,visibility in [('Public card','public'),('Mention card','mention'),('Private canary','private')]:
+        cards.append(await content.create_item(db,ACTOR,'card',{'name':name,'description':name+' summary','visibility':visibility,'link':'https://example.com/card','badge':'Restricted badge','subtitle':'Restricted subtitle'},None))
+    await approvals.publish_now(db,[{'id':x['id'],'version':x['version']} for x in [site,entry,*cards]],'',ORIGIN)
+    return site,entry
+
+
+@pytest.mark.parametrize('mode',['live','copies','responses'])
+async def test_af_article_card_http_convergence_and_private_boundary(db,http,app,mode):
+    site,entry=await seed(db)
+    app.settings=replace(app.settings,site_url=ORIGIN,public_artifacts=mode=='copies',public_responses=mode=='responses')
+    async def get(path,**kwargs):
+        r=await http.get(path,**kwargs)
+        await app._response_store.drain()
+        return r
+    path='/journal/'+entry['slug']+'/'
+    first=await get(path)
+    assert first.status_code==200
+    ld=json.loads(re.search(r'<script type="application/ld\+json">(.*?)</script>',first.text,re.S)[1])
+    assert ld['@type']=='BlogPosting' and ld['headline']=='Published entry' and ld['datePublished']=='2026-10-17'
+    assert 'author' not in ld and 'dateModified' not in ld
+    draft=await content.update_item(db,ACTOR,entry['id'],entry['version'],{'title':'Draft title canary'})
+    assert draft['version']==2
+    warm=await get(path)
+    assert warm.content==first.content and warm.headers==first.headers
+    head=await http.head(path)
+    assert head.content==b'' and head.headers==first.headers
+    unchanged=await get(path,headers={'If-None-Match':first.headers['etag']})
+    assert unchanged.status_code==304 and unchanged.content==b''
+    old=await get(path,headers={'If-None-Match':'W/"dep1-prior-representation"'})
+    assert old.status_code==200 and old.content==first.content
+    direct=await get('/index.md')
+    selected=await get('/',headers={'Accept':'text/markdown'})
+    assert selected.content==direct.content and selected.headers['etag']==direct.headers['etag']
+    md=direct.text
+    assert '- [Public card](<https://example.com/card>): Public card summary' in md
+    assert '- Mention card: Mention card summary' in md and 'Private canary' not in md
+    assert '[Public card Public card summary]' not in md and 'data-sk-projection' not in md
+    hidden=await content.update_item(db,ACTOR,site['id'],site['version'],{'private':True})
+    await approvals.publish_now(db,[{'id':hidden['id'],'version':hidden['version']}],'',ORIGIN)
+    denied=await get(path,headers={'If-None-Match':first.headers['etag']})
+    assert denied.status_code==404 and 'etag' not in denied.headers and 'Published entry' not in denied.text

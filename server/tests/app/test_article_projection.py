@@ -80,3 +80,17 @@ def test_af_jsonld_visible_fields_script_delimiters_and_invalid_date():
     assert len(re.findall('<script',block))==1 and 'bad()</script>' not in block
     ld=json.loads(block[35:-9])
     assert ld['headline']==e['title'] and 'datePublished' not in ld
+
+
+FIXTURE=json.loads((ROOT/'spec/fixtures/article-projection.json').read_text())
+
+
+@pytest.mark.parametrize('card',FIXTURE['cards'],ids=lambda c:c['name'])
+def test_af_markdown_card_items_shared(card):
+    from server.app.agent_markdown import project_rendered_card
+    container='ul' if card.get('list') else 'main'
+    md=markdown_document('<'+container+'>'+project_rendered_card(card['html'])+'</'+container+'>',ORIGIN,False)['markdown']
+    assert [line for line in md.split('\n') if line.startswith('- ')]==[card['line']]
+    for field in card.get('extra',[]): assert field in md
+    for field in card.get('absent',[]): assert field not in md
+    assert 'data-sk-projection' not in md
