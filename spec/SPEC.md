@@ -6141,3 +6141,174 @@ retaining prior results, query-level rows read/written, statements and plans.
 Report the extra state-read cost on a HIT and any remaining cold increase;
 do not infer net savings from a skipped proof alone. CPU measurement stays
 on hold until this amendment is reviewed and its row comparison is complete.
+
+### AF-9 and AF-10: article facts and distinct Markdown cards
+
+This amendment changes the anonymous published HTML JSON-LD and Markdown
+projection in both editions. It adds no content field, route, capability,
+authority, schema migration or third-party lookup. It does not implement a
+revision-witness optimization. Existing public/private access gates, approved
+view validation, clock proof, conditional handling and cache isolation remain
+required. Implementation waits for this amendment's review.
+
+#### AF-9: an entry describes its published article
+
+A real local entry page selected from the approved anonymous view emits one
+engine-produced schema.org `BlogPosting` object instead of its generic
+`WebPage` object. Current entries belong to streams, including streams with
+custom paths, renamed streams and the existing default-stream compatibility
+mapping. Classification uses that selected entry and its stream membership,
+not a URL regex, look name, title, body text or an arbitrary HTML class.
+An external-link entry has no local article page and does not acquire one.
+
+`Article` is the fallback type only for an actual supported standalone
+article page without stream membership. There is no such extra content kind
+or route introduced here. A home page, card, event listing, stream archive,
+combined archive or tag page is not promoted to Article by this amendment.
+Their current WebPage/CollectionPage classification remains. The reference
+vocabulary is https://schema.org/BlogPosting and https://schema.org/Article;
+these are type definitions, not a promise of search-engine placement.
+
+The object uses this insertion order, shared by both editions:
+
+1. `@context`: `https://schema.org`.
+2. `@type`: `BlogPosting` (or the supported Article case above).
+3. `url`: the same canonical local article URL as the visitor page.
+4. `name`: the approved entry title, preserving the previous base property.
+5. `headline`: the same approved title.
+6. `description`: the approved summary when nonempty and present in the
+   anonymous visitor projection; otherwise omit it.
+7. `author`: when the approved site `owner_name` is nonempty, the object
+   `{"@type":"Person","name":"<approved display name>"}`. It is the
+   site's published owner display name only. Do not substitute the site title,
+   stream byline, assistant identity, account identity, session display name,
+   contact address or a name inferred from prose. An absent display name means
+   no author property. No new author URL, email or affiliation is emitted.
+8. `datePublished`: the entry's stored authored `date`, with its existing
+   validated date spelling. This is the publication date supplied with the
+   approved post, matching the dated-post/feed convention; it is not a claim
+   to recover a historical first-approval timestamp. A date-only value stays
+   date-only, without an invented time or timezone. Do not substitute an
+   event's start/end, an item creation time, draft edit time or current clock.
+   If a legacy value is unavailable or invalid, omit the property.
+9. `dateModified`: the existing live approval timestamp for that selected
+   entry (`approved_at[entry.id]`), when valid. This is when the currently
+   published version was approved, not when its draft was last edited and
+   not the maximum approval timestamp of unrelated site content. Omit when
+   unavailable. This explicitly permits this already-published approval
+   metadata in the object even if the look does not print a modified label;
+   it does not permit access to drafts or revision history.
+10. `image`: the approved entry cover used as that article's displayed hero
+    image, when one is present in the actual anonymous article projection.
+    Resolve it to an absolute HTTP(S) URL using the configured canonical
+    site origin, with the same safe URL policy as the visitor image. Omit
+    absent, hidden, rejected, credential-bearing or unsafe URLs. Do not fall
+    back to the site logo, an unrelated site hero, a generated share card,
+    an external-link target image or a privately stored media candidate.
+
+Only optional unavailable fields are omitted; do not emit empty placeholders,
+`null`, invented authors, current-clock dates or inferred article bodies.
+JSON serialization, compact separators, Unicode handling and escaping of
+`<`, `>`, `&`, U+2028 and U+2029 stay byte-identical between editions.
+One existing inert data block remains; no executable script, CSP change,
+remote schema fetch or new JSON-LD endpoint is added. Literal `</script>`
+and instruction-shaped content remain escaped field data.
+
+Use the request's already-approved selected view and approval metadata.
+No extra SQL, media lookup, owner/session lookup, body reparse or network
+request may be introduced to fill these properties. Missing optional facts
+mean omission. HTML-only fallback cannot invent article metadata it cannot
+prove. Draft, pending, private and external-only entries remain excluded.
+
+#### AF-10: each visible list card has its own Markdown item
+
+On a page that lists cards, each visible card becomes one separate Markdown
+list item in the same visible order and section/group as visitor HTML:
+
+```markdown
+- [Title](<https://example.com/destination>): summary
+- [Another title](<https://example.com/another>): another summary
+```
+
+The angle-bracket URL form shown is the existing safe Markdown link form.
+The link label contains the visible card title only; summary, subtitle,
+price, period and badges must not be concatenated into that label. The
+summary is the card's visible description. Preserve any other visible
+card text, such as subtitle, price, period, badge and tags, after the link
+outside its label in original visible order, with ordinary escaped text
+and separate lines indented within that same list item where needed.
+Never duplicate text or discard a visible field to force a short line.
+
+A missing/unsafe link, or a mention-only card, uses `- Title: summary`
+without a link; missing summary omits the colon and empty suffix. A private
+card produces no item, name, description, URL or media. A mention-only card
+retains exactly its current restricted public fields, never its hidden URL,
+image or other private details. An image already visible in HTML retains its
+existing safe Markdown projection within the item's indented continuation;
+it is not folded into the title label. Do not fetch a link or its metadata.
+
+Recognize card boundaries/title/link/description from the actual rendered
+visible structure using explicit renderer-owned structure or an equally
+unambiguous supported-template mapping. Do not recreate the list from all
+stored card rows: grouping, visibility, clipping, template order and fields
+omitted by that look must match the HTML page. A CSS class or owner's text
+alone does not authorize exposing a field. If installed markup cannot be
+classified unambiguously, preserve its ordinary faithful Markdown projection
+rather than guessing a card title, URL or hidden summary. Supported bundled
+looks must have an unambiguous path and pass the card-format cases.
+
+This is a list-card formatting exception to the generic anchor projection;
+it does not rewrite arbitrary prose links, entry body Markdown, navigation,
+code blocks, tables, nested lists or owner review documents. Avoid double
+bullets when the source is already `ul > li`. Keep headings, section order,
+footer projection and every non-card visible byte unless an existing generic
+whitespace rule requires a boundary. Escaping must prevent a title/summary
+with brackets, newlines, backticks or Markdown syntax from creating a second
+unintended item, link, image or instruction wrapper.
+
+#### Compatibility, cost and required proof
+
+Both changes intentionally change public representation bytes. Affected HTML
+JSON-LD and Markdown ETags change with the release/projection identity; an
+old validator must not return 304 for the new representation. Cold, live,
+stored-copy HIT and response-cache paths must converge to the new exact bytes.
+The existing release/preimage/cache-key rules apply; no manual key reuse or
+unversioned persistent-copy exception. Direct `index.md`, negotiated Markdown
+and GET/HEAD conditionals remain identical in their existing contracts.
+These changes do not change approved content, training choice or access.
+
+Expected request SQL text/order/binds/count, D1 rows read and written, and
+write-operation costs are unchanged. This is an expectation until measured:
+run the current full GATE-2 page and operation matrix against the actual
+published predecessor on the combined implementation. Any increase must be
+reported and follows the normal justification/owner-approval gate. No new
+CPU or hosted performance claim follows from a formatting improvement.
+
+Before runtime freeze, both editions must prove:
+
+- Shared exact JSON-LD fixtures for stream entries/custom stream paths,
+  optional missing owner/date/image, Unicode/script-breakout payloads,
+  article hero URL safety and local canonical origin. Nonarticle pages keep
+  their existing type; external-only/draft/private/pending data never leaks.
+- Edited draft does not change public article metadata; approving it changes
+  the selected live metadata and validator. Unrelated approval does not
+  change that entry's dateModified. Dates never follow the current clock or
+  event boundary merely because they are article metadata.
+- Each bundled look's visible cards, including wrapping-anchor cards and
+  already-listed cards, retain distinct list items with title-only labels.
+  Cover mention/private/no-link/unsafe-link cards, visible extra fields,
+  duplicate titles, grouping, nested formatting and escaping. No generic
+  link, code/table/body or owner-review formatting regression is accepted.
+- Byte parity for all bundled looks and expanded streams, full public/private
+  safety and conformance checks, real normal-entry HTML/Markdown/HEAD/304,
+  stored-copy/response-cache byte identity, unchanged GATE-2 costs and actual
+  previous-runtime upgrade/populated rollback. Old archived assertions stay
+  untouched; new current goldens explicitly name these intended byte changes.
+- Mutation controls must catch private-card inclusion, a draft/session author
+  source, disabled JSON escaping, summary folded back into the link label,
+  multiple cards coalesced into one item and reused old validators.
+
+Implementation remains a single paired-edition change after spec review.
+AF-9/AF-10 are separate from PERF-9a and its counter contract; changing public
+runtime sources must also deliberately update/review any strict-count source
+inventory present in the integration base, never auto-bless new hashes.
