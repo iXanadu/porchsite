@@ -32,7 +32,8 @@ async def test_af_article_card_http_convergence_and_private_boundary(db,http,app
     app.settings=replace(app.settings,site_url=ORIGIN,public_artifacts=mode=='copies',public_responses=mode=='responses')
     async def get(path,**kwargs):
         r=await http.get(path,**kwargs)
-        await app._response_store.drain()
+        if app._response_store is not None:
+            await app._response_store.drain()
         return r
     path='/journal/'+entry['slug']+'/'
     first=await get(path)
