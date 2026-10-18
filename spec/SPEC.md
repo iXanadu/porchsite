@@ -3819,17 +3819,26 @@ owner's choice; no requirement depends on a paid plan or Cloudflare service.
 ### AF-5: structured facts in every look
 
 Every successful anonymous public HTML page has engine-produced JSON-LD
-from its actual approved visible view. The base is schema.org WebPage with
-`@context: "https://schema.org"`, `@type: "WebPage"`, canonical `url`,
-visible page `name` and visible `description` when present. Archive and tag
-pages use CollectionPage and may list the entries visibly present there.
+from its actual approved visitor view. The ordinary base is schema.org
+WebPage with `@context: "https://schema.org"`, `@type: "WebPage"`, canonical
+`url`, visible page `name` and visible `description` when present. AF-9
+replaces the base type on real local stream-entry pages with BlogPosting;
+its Article fallback applies only to a supported standalone article, not a
+new content kind or an inferred home-page article. Archive and tag pages
+use CollectionPage and may list the entries visibly present there.
 Every look, including installed looks, is covered; a look without specific
 business facts still gets the accurate base object. Look names alone are
 not evidence that a business, person, event, offer or review exists.
 
 More specific schema.org entities may use existing fields only when their
-meaning is explicit and they are actually displayed. Omit unsupported
-prices, addresses, ratings, dates, identities, affiliations and claims;
+meaning is explicit and they are actually displayed, except for AF-9's
+three named article metadata sources: approved site owner_name as author,
+the selected approved entry's authored date as datePublished, and its own
+live approval timestamp as dateModified. Those three may be emitted even
+when a look does not print their labels; no draft/session/owner-account
+source is permitted. Description and image still require the actual visible
+projection. Omit unsupported prices, addresses, ratings, dates, identities,
+affiliations and claims;
 never infer them from a title, arbitrary prose or a look's name. There is
 no new stored listing field, remote lookup or model-generated fact.
 
@@ -4847,7 +4856,7 @@ Published-only content (rules 18–24 concern published representations, not AG-
 20. Mention cards: name and description only; no link, link label, or picture — same as HTML.
 21. Unpublished entries and owner/review/setup/preview/login/recover/invite/upload/mcp paths never get AF Markdown copies, JSON-LD, or llms.txt listings. AG-6 alone permits no-store review negotiation after the same valid owner session; it never grants published-read keys draft authority.
 22. Public llms.txt lists only URLs an anonymous visitor GET would 200 as HTML; a §11 private map instead uses the authorized principal's published HTML 200s (home + enabled archive + published local entry pages). No /review, drafts, private cards, media secrets, or invite tokens.
-23. JSON-LD properties are existing published fields already shown on that page. No email/phone/price/beds unless already a public page field. No session or owner-only fields.
+23. JSON-LD properties are existing approved published fields already shown on that page, with only AF-9’s named article metadata exceptions: approved site owner_name, the selected approved entry’s authored date and its own live approval timestamp may supply author/datePublished/dateModified even without printed labels. These exceptions do not permit draft, session or owner-account data, unrelated timestamps, hidden images or extra fields. AF-9 replaces the entry WebPage base with BlogPosting (Article only for an actual supported standalone article). No email/phone/price/beds unless already a public page field. No session or owner-only fields.
 24. Markdown of a page is the same published text the visitor HTML shows (title, date, tags, body, visible cards), not a richer dump of item JSON.
 
 AF-8
@@ -4901,7 +4910,7 @@ The named cases implement the corresponding numbered invariant above.
 | 20 | `af_mention_card_projection` | Mention cards expose only displayed name and description. |
 | 21 | `af_reserved_and_unpublished_paths` | No AF copies or map entries for owner/protocol/capability or unpublished paths; AG-6 owner-session negotiation is the sole review exception and remains absent from maps. |
 | 22 | `af_map_links_resolve` | Public map entries resolve to anonymous HTML 200; §11 private map entries resolve to that valid principal's published HTML 200 and private copy. |
-| 23 | `af_jsonld_visible_fields` | Structured facts use only existing approved visible fields; paired browser tests prove inline data or the discovered same-origin twin under unchanged CSP. |
+| 23 | `af_jsonld_visible_fields` | Structured facts use existing approved visible fields plus only AF-9’s three named article metadata exceptions (published owner_name, authored entry date, entry live approval timestamp). Prove BlogPosting replacement, optional-field omission, hidden-label cases, no draft/session/unrelated timestamp or hidden-image source; paired browser tests prove inline data or the discovered same-origin twin under unchanged CSP. |
 | 24 | `af_markdown_visible_text` | Markdown omits fields and items absent from the visitor page. |
 | 25 | `af_frozen_wrappers` | Engine-authored words stay fixed across owner payload changes. |
 | 26 | `af_no_imperative_interpolation` | Owner data never enters engine-authored instruction language. |
@@ -6184,13 +6193,17 @@ The object uses this insertion order, shared by both editions:
    stream byline, assistant identity, account identity, session display name,
    contact address or a name inferred from prose. An absent display name means
    no author property. No new author URL, email or affiliation is emitted.
+   This approved published field may be metadata even if that look omits a
+   visible owner-name label; it never permits an account/session lookup.
 8. `datePublished`: the entry's stored authored `date`, with its existing
    validated date spelling. This is the publication date supplied with the
    approved post, matching the dated-post/feed convention; it is not a claim
    to recover a historical first-approval timestamp. A date-only value stays
    date-only, without an invented time or timezone. Do not substitute an
    event's start/end, an item creation time, draft edit time or current clock.
-   If a legacy value is unavailable or invalid, omit the property.
+   If a legacy value is unavailable or invalid, omit the property. The
+   approved authored date may be metadata even if that look hides its date
+   label; this does not authorize a different event/draft timestamp.
 9. `dateModified`: the existing live approval timestamp for that selected
    entry (`approved_at[entry.id]`), when valid. This is when the currently
    published version was approved, not when its draft was last edited and
