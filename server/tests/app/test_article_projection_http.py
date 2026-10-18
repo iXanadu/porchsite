@@ -3,7 +3,8 @@ import json
 import re
 from dataclasses import replace
 import pytest
-from server.app import content,approvals,agent_traffic
+from server.app import content,approvals,agent_traffic,public_read
+from .test_agent_map import request
 from .conftest import TABLES
 ORIGIN='https://site.example'
 ACTOR='assistant:test'
@@ -47,7 +48,11 @@ async def test_af_article_card_http_convergence_and_private_boundary(db,http,app
     assert head.content==b'' and head.headers==first.headers
     unchanged=await get(path,headers={'If-None-Match':first.headers['etag']})
     assert unchanged.status_code==304 and unchanged.content==b''
-    old=await get(path,headers={'If-None-Match':'W/"dep1-prior-representation"'})
+    facts=await public_read.facts(db)
+    prior_request=request(path)
+    choice=public_read.choice(prior_request,facts)
+    prior_tag=public_read.tag(facts,prior_request,choice,'prior-article-representation')
+    old=await get(path,headers={'If-None-Match':prior_tag})
     assert old.status_code==200 and old.content==first.content
     direct=await get('/index.md')
     selected=await get('/',headers={'Accept':'text/markdown'})

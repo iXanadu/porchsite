@@ -6,6 +6,7 @@ import {handle} from '../src/routes';
 import * as content from '../src/content';
 import * as approvals from '../src/approvals';
 import * as traffic from '../src/agent-traffic';
+import * as read from '../src/public-read';
 const origin='https://site.example',actor='assistant:test',base={...env,SITE_URL:origin} as unknown as Env,db=base.DB;
 beforeEach(async()=>{
  vi.restoreAllMocks();traffic.reset(db);
@@ -34,7 +35,9 @@ for(const mode of ['live','copies','responses'])it('af_article_card_http converg
  const warm=await get(path);expect(await warm.text()).toBe(body);expect([...warm.headers]).toEqual([...first.headers]);
  const head=await get(path,{},'HEAD');expect(await head.text()).toBe('');expect([...head.headers]).toEqual([...first.headers]);
  const unchanged=await get(path,{'If-None-Match':first.headers.get('ETag')!});expect(unchanged.status).toBe(304);expect(await unchanged.text()).toBe('');
- const old=await get(path,{'If-None-Match':'W/"dep1-prior-representation"'});expect(old.status).toBe(200);expect(await old.text()).toBe(body);
+ const facts=await read.facts(db),priorRequest=new Request(origin+path),choice=read.choice(priorRequest,facts)!;
+ const priorTag=await read.tag(facts,priorRequest,choice,'prior-article-representation');
+ const old=await get(path,{'If-None-Match':priorTag!});expect(old.status).toBe(200);expect(await old.text()).toBe(body);
  const direct=await get('/index.md'),md=await direct.text(),selected=await get('/',{Accept:'text/markdown'});
  expect(await selected.text()).toBe(md);expect(selected.headers.get('ETag')).toBe(direct.headers.get('ETag'));
  expect(md).toContain('- [Public card](<https://example.com/card>): Public card summary');expect(md).toContain('- Mention card: Mention card summary');expect(md).not.toContain('Private canary');
