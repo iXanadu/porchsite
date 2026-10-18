@@ -62,6 +62,15 @@ if ! (cd "$ROOT/cloudflare" && npx esbuild scripts/markdown-parity.ts --bundle -
 else
   echo "✓ Markdown: shared source cases and light copies identical"
 fi
+# Article facts and Markdown cards use renderer consumption on every bundled look.
+if ! (cd "$ROOT/cloudflare" && npx esbuild scripts/public-projection-parity.ts --bundle --platform=node --outfile="$TMP/public-projection.cjs" --log-level=error && node "$TMP/public-projection.cjs" "$ROOT") >"$TMP/public-projection-cf.json" \
+ || ! PYTHONPATH="$ROOT/server" "$PYTHON" "$ROOT/server/scripts/public_projection_parity.py" "$ROOT" >"$TMP/public-projection-py.json" \
+ || ! cmp -s "$TMP/public-projection-cf.json" "$TMP/public-projection-py.json"; then
+ echo "✗ visible article facts or Markdown card copies differ"
+ bad=$((bad + 1))
+else
+ echo "✓ visible article facts and Markdown cards: every look and fallback identical"
+fi
 # Writer inspection copies share visitor primitives, stripped HTML and Markdown.
 if ! (cd "$ROOT/cloudflare" && npx esbuild scripts/preview-parity.ts --bundle --platform=node --outfile="$TMP/preview.cjs" --log-level=error && node "$TMP/preview.cjs" "$ROOT") >"$TMP/preview-cf.json" \
  || ! PYTHONPATH="$ROOT/server" "$PYTHON" "$ROOT/server/scripts/preview_parity.py" >"$TMP/preview-py.json" \

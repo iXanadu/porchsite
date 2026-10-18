@@ -25,7 +25,7 @@ def archive_filter(pairs):
     return out
 
 
-def archive_main(v, selected, stream_archives=True):
+def archive_main(v, selected, stream_archives=True,project=None):
     streams = v.site["streams"]
     tags = {}
     for e in v.entries:
@@ -50,6 +50,9 @@ def archive_main(v, selected, stream_archives=True):
     if selected["sort"] == "stream":
         order = {s["id"]: i for i, s in enumerate(streams)}
         entries.sort(key=lambda e: order[e["stream"]])
+    def field(value,name):
+        value=esc(value)
+        return '<span data-sk-projection="'+name+'">'+value+'</span>' if project else value
     rows, previous = [], ""
     for e in entries:
         stream = next(s for s in streams if s["id"] == e["stream"])
@@ -61,15 +64,16 @@ def archive_main(v, selected, stream_archives=True):
             if stream_archives
             else f"/archive/?stream={stream['id']}"
         )
-        summary = f"<p>{esc(e['summary'])}</p>" if e.get("summary") else ""
+        summary = f"<p>{field(e['summary'],'summary')}</p>" if e.get("summary") else ""
         tag_text = (
             '<p class="meta">' + "".join(f"<span>#{esc(t)}</span> " for t in e["tags"]) + "</p>"
             if e.get("tags")
             else ""
         )
-        rows.append(
-            f'<article class="entry"><p class="meta"><time datetime="{esc(e["date"])}">{esc(e["date"])}</time> · <a href="{esc(stream_url)}">{esc(stream["title"])}</a></p><h3><a href="{esc(e["url"])}">{esc(e["title"])}</a></h3>{summary}{tag_text}</article>'
+        row=(
+            f'<article class="entry"><p class="meta"><time datetime="{esc(e["date"])}">{esc(e["date"])}</time> · <a href="{esc(stream_url)}">{esc(stream["title"])}</a></p><h3><a href="{esc(e["url"])}">{field(e['title'],'title')}</a></h3>{summary}{tag_text}</article>'
         )
+        rows.append(project(row) if project else row)
     return (
         '<style>.archive-filters{display:flex;flex-wrap:wrap;gap:12px;align-items:end}.archive-filters label{display:block;min-width:0;max-width:100%}.archive-filters select{display:block;max-width:100%;font:inherit}.entry{overflow-wrap:anywhere}</style><p><a href="/">Home</a></p>'
         + f'<h1>{esc(v.site["archive"]["title"])}</h1><form class="archive-filters" method="get" action="/archive/"><label>Order<select name="sort">'

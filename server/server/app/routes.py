@@ -1,3 +1,4 @@
+from .public_projection import projects_cards, with_article_projection, article_projection
 from . import owner_review
 from .owner_review import value as rv, source as rs, heading as rh, link as rl
 from .agent_markdown import markdown_document
@@ -422,7 +423,7 @@ async def themed_page(req: Request, cx: Context, path: str, grant=None) -> Respo
             raise ApiError(400, "invalid", "Invalid archive filters.") from None
         if path == "/archive":
             return redirect("/archive/" + _search(req), 301, {"Cache-Control": "no-cache"})
-        return await owner_site_page(cx.db, req, builtin.all_archive_page(v, filters, origin, bool(await themes.load(cx.db, str(v.site["theme"])))))
+        return await owner_site_page(cx.db, req, builtin.all_archive_page(v, filters, origin, bool(await themes.load(cx.db, str(v.site["theme"]))),projects_cards(req)))
     policy = {"sources": v.site.get("embed_sources"), "origin": origin}
     async def page(body):
         return await owner_site_page(cx.db, req, themed_html(body, sources=policy["sources"], origin=origin))
@@ -444,12 +445,13 @@ async def themed_page(req: Request, cx: Context, path: str, grant=None) -> Respo
     if st:
         return _file(static_file(t, st.group(1), string(v.site.get("palette") or "")))
     if path == "/":
-        return await page(render(t, "home", views.home_view(v, release, origin), policy))
+        return await page(render(t, "home", views.home_view(v, release, origin), policy,projection={"cards":projects_cards(req)}))
     e = next((x for x in v.entries if x["page"] == path), None)
     if e and e.get("external_url"):
         return redirect(e["external_url"], 302)
     if e:
-        return await page(render(t, "entry", views.entry_view(v, e, release, origin), policy))
+        projection={'entryId':e['id'],'origin':cx.site_url or ''}
+        return with_article_projection(await page(render(t,"entry",views.entry_view(v,e,release,origin),policy,projection={'article':projection})),projection)
     search = _SEARCH.search(path)
     if search:
         return _file(search_index(v, search.group(1)))
@@ -457,7 +459,7 @@ async def themed_page(req: Request, cx: Context, path: str, grant=None) -> Respo
     if arch:
         av = views.archive_view(v, arch.group(1), release, origin, arch.group(2))
         if av:
-            return await page(render(t, "tag" if arch.group(2) else "archive", av, policy))
+            return await page(render(t, "tag" if arch.group(2) else "archive", av, policy,projection={"cards":projects_cards(req)}))
     return None
 
 
@@ -1779,7 +1781,7 @@ async def _route_inner(req: Request, cx: Context) -> Response:
                 headers=SITEMAP_HEADERS,
             )
         if path == "/" and m == "GET":
-            return await owner_site_page(cx.db, req, builtin.home(await content_view(req,cx), origin_of(req)))
+            return await owner_site_page(cx.db, req, builtin.home(await content_view(req,cx), origin_of(req),projects_cards(req)))
         # Open to every crawler and agent. Pages that mustn't be indexed (the
         # owner's) say so themselves with noindex, which a crawler can only see
         # if it may fetch them.
@@ -1800,9 +1802,9 @@ async def _route_inner(req: Request, cx: Context) -> Response:
                 },
             )
         if _ENTRY.search(path) and m == "GET":
-            page = builtin.entry_page(await content_view(req,cx), path, origin_of(req))
+            page = builtin.entry_page(await content_view(req,cx), path, origin_of(req),cx.site_url or "")
             if page:
-                return await owner_site_page(cx.db, req, page)
+                return with_article_projection(await owner_site_page(cx.db, req, page),article_projection(page))
 
         img = _IMG.search(path)
         if img and m == "GET":

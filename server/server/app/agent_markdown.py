@@ -268,3 +268,44 @@ def markdown_document(source, canonical, identity=True):
     prefix = block_text(md_text(description))+'\n\n' if description and description not in inline_text(text(main)) else ''
     content = re.sub(r'\n{3,}', '\n\n', re.sub(r'[ \t]+\n', '\n', trim(prefix+render(main)+extra)))
     return dict(title=title, description=description, markdown=('# '+md_text(title)+'\n\n' if title else '')+('<'+agent_url(canonical, canonical)+'>\n\n' if identity else '')+content+'\n')
+
+
+def project_rendered_card(html):
+    """Only renderer-owned fragments with token-owned markers reach this call."""
+    from html import escape
+    root=Tree(html).root
+    titles,summaries,links=[],[],[]
+    def walk(n):
+        if hidden(n):
+            return
+        marker=n['attrs'].get('data-sk-projection')
+        if marker=='title': titles.append(n)
+        if marker=='summary': summaries.append(n)
+        if n['tag']=='a' and n['attrs'].get('href'): links.append(n)
+        for child in n['children']: walk(child)
+    walk(root)
+    if len(titles)!=1 or len(summaries)>1: return html
+    title=titles[0]
+    summary=summaries[0] if summaries else None
+    def contains(n,target):
+        return n is target or any(contains(c,target) for c in n['children'])
+    title_link=next((n for n in links if contains(n,title)),None)
+    href=title_link['attrs']['href'] if title_link is not None else links[0]['attrs']['href'] if len({n['attrs']['href'] for n in links})==1 else None
+    def esc(s): return escape(s,quote=True).replace('&#x27;','&#39;').replace('&quot;','&#34;')
+    def serialize(n,omit=False):
+        if hidden(n) or omit and (n is title or n is summary): return ''
+        tag=n['tag']
+        if not tag: return esc(n['text'])
+        if tag=='img': return '<img src="'+esc(n['attrs'].get('src',''))+'" alt="'+esc(n['attrs'].get('alt',''))+'">'
+        inner=''.join(serialize(c,omit) for c in n['children'])
+        if tag=='a' and n['attrs'].get('href') and n['attrs']['href']!=href: return '<a href="'+esc(n['attrs']['href'])+'">'+inner+'</a>'
+        if tag in ('root','a','ul','ol','li'): return inner+' '
+        if tag=='br': return '<br>'
+        tag='span' if re.fullmatch(r'h[1-6]',tag) else tag
+        return '<'+tag+'>'+inner+'</'+tag+'>'
+    label=esc(inline_text(text(title)))
+    lead='<a href="'+esc(href)+'">'+label+'</a>' if href else label
+    description=': '+esc(inline_text(text(summary))) if summary is not None else ''
+    item='<li>'+lead+description+'<div>'+serialize(root,True)+'</div></li>'
+    nodes=[n for n in root['children'] if n['tag'] or inline_text(n['text'])]
+    return item if all(n['tag']=='li' for n in nodes) else '<ul>'+item+'</ul>'

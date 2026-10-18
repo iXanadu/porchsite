@@ -87,11 +87,13 @@ Prefixes: `CF-` Cloudflare edition, `SV-` server edition, `TH-` themes,
    Hand's hosted A/B found no /collect regression to fix (a55686c mean
    7.7 ms vs 3f0141a 8.3). Branch kept for reference; not shipped.
 
-11. **AF-9** OPEN (owner, 2026-10-18, visiting-assistant test): every page's
+11. **AF-9** IN-PROGRESS (owner, 2026-10-18, visiting-assistant test): every page's
    JSON-LD is WebPage or CollectionPage (cloudflare/src/structured-data.ts).
    Entries should be Article or BlogPosting with headline, author,
-   datePublished, dateModified and image, both editions.
-12. **AF-10** OPEN (owner, 2026-10-18, same test): in a list page's Markdown
+   datePublished, dateModified and image only when displayed, both editions.
+   Paired renderer projection is in progress; full suites, request costs,
+   cache convergence and independent review remain required.
+12. **AF-10** IN-PROGRESS (owner, 2026-10-18, same test): in a list page's Markdown
    copy (index.md), cards run together as long link labels. Each card
    should be its own list item: `- [Title](url): summary`.
 

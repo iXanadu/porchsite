@@ -1,3 +1,5 @@
+import {projectsCards,withArticleProjection,articleProjection} from './public-projection';
+import type {ArticleProjection} from './public-projection';
 import {dailyOwnerAuthorized,optionalD1} from './daily-limit';
 import {plan as timePlan,valid as timeValid} from './public-time';
 import * as ownerReview from './owner-review';
@@ -236,7 +238,7 @@ async function themedPage(req: Request, env: Env, path: string, grant?:()=>Promi
   if ((path === "/archive/" || path === "/archive") && v.site.archive?.enabled) {
     const filters = archiveFilter(new URL(req.url).searchParams);
     if (path === "/archive") return new Response(null, {status:301, headers:{Location:"/archive/"+new URL(req.url).search, "Cache-Control":"no-cache"}});
-    return ownerSitePage(env.DB, req, site.allArchivePage(v,filters,origin,!!await themes.load(env.DB,String(v.site.theme))));
+    return ownerSitePage(env.DB, req, site.allArchivePage(v,filters,origin,!!await themes.load(env.DB,String(v.site.theme)),projectsCards(req)));
   }
   const policy = {sources: v.site.embed_sources, origin};
   const page = (body: string) => ownerSitePage(env.DB, req, themedHtml(body, 200, policy.sources, origin));
@@ -254,16 +256,19 @@ async function themedPage(req: Request, env: Env, path: string, grant?:()=>Promi
   const release = v.updated.replace(/[^0-9A-Za-z]/g, "") || "0";
   const st = /^\/static\/([a-z0-9._-]+)$/.exec(path);
   if (st) return theme.staticFile(name, st[1], String(v.site.palette ?? ""));
-  if (path === "/") return page(theme.render(name, "home", theme.homeView(v, release, origin), policy));
+  if (path === "/") return page(theme.render(name, "home", theme.homeView(v, release, origin), policy,true,{cards:projectsCards(req)}));
   const e = v.entries.find((x) => x.page === path);
   if (e?.external_url) return Response.redirect(e.external_url, 302);
-  if (e) return page(theme.render(name, "entry", theme.entryView(v, e, release, origin), policy));
+  if (e) {
+    const projection:ArticleProjection={entryId:e.id,origin:env.SITE_URL||''};
+    return withArticleProjection(await page(theme.render(name,"entry",theme.entryView(v,e,release,origin),policy,true,{article:projection})),projection);
+  }
   const search = /^\/([a-z][a-z0-9-]{0,29})\/search\.json$/.exec(path);
   if (search) return theme.searchIndex(v, search[1]);
   const arch = /^\/([a-z][a-z0-9-]{0,29})\/(?:tags\/([a-z0-9-]{1,30})\/)?$/.exec(path);
   if (arch) {
     const av = theme.archiveView(v, arch[1], release, origin, arch[2]);
-    if (av) return page(theme.render(name, arch[2] ? "tag" : "archive", av, policy));
+    if (av) return page(theme.render(name, arch[2] ? "tag" : "archive", av, policy,true,{cards:projectsCards(req)}));
   }
   return null;
 }
@@ -1392,7 +1397,7 @@ async function routeInner(req: Request, env: Env): Promise<Response> {
       const v = await contentView(req,env,true);
       return new Response(sitemap(v, url.origin, themes.isBuiltIn(String(v.site.theme)) || !!(await themes.load(env.DB, String(v.site.theme)))), {headers:SITEMAP_HEADERS});
     }
-    if (path === "/" && m === "GET") return ownerSitePage(env.DB, req, site.home(await contentView(req,env), url.origin));
+    if (path === "/" && m === "GET") return ownerSitePage(env.DB, req, site.home(await contentView(req,env), url.origin,projectsCards(req)));
     // Open to every crawler and agent. Pages that mustn't be indexed (the
     // owner's) say so themselves with noindex, which a crawler can only see
     // if it may fetch them.
@@ -1405,8 +1410,8 @@ async function routeInner(req: Request, env: Env): Promise<Response> {
       return new Response(robots(url.origin), { headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=3600" } });
     }
     if (/^\/[a-z][a-z0-9-]{0,29}\/[a-z0-9-]{1,80}\/$/.test(path) && m === "GET") {
-      const page = site.entryPage(await contentView(req,env), path, url.origin);
-      if (page) return ownerSitePage(env.DB, req, page);
+      const page = site.entryPage(await contentView(req,env), path, url.origin,env.SITE_URL||"");
+      if (page) return withArticleProjection(await ownerSitePage(env.DB, req, page),articleProjection(page));
     }
 
     const img = /^\/media\/([0-9a-f]{32}\.(?:jpg|png|webp))$/.exec(path);
