@@ -4,6 +4,8 @@ import {sampleView} from '../src/themecheck';
 import {render,homeView,entryView} from '../src/theme';
 import {structuredViewBlock} from '../src/structured-data';
 import {markdownDocument,mdText,inlineText} from '../src/agent-markdown';
+import {entryPage} from '../src/site';
+import {articleProjection} from '../src/public-projection';
 import {reviewedProjection} from '../src/theme-projection';
 import sample0 from '../../themes/catalogue-page/sample.json';
 import sample1 from '../../themes/event-page/sample.json';
@@ -74,4 +76,16 @@ for(const card of fixture.cards)it('af_markdown_card_items shared '+card.name,()
  for(const field of card.extra??[])expect(md).toContain(field);
  for(const field of card.absent??[])expect(md).not.toContain(field);
  expect(md).not.toContain('data-sk-projection');
+});
+
+
+it('af_jsonld_visible_fields fallback footer is not article author evidence',async()=>{
+ const v=sampleView(THEMES['product-page'],sample10,now),e=v.entries.find(e=>!e.external_url)!;
+ v.site.owner_name='Visible footer owner';
+ const response=entryPage(v,e.page,origin,origin)!;
+ expect(await response.text()).toContain('Visible footer owner');
+ const ld=data(v,e,articleProjection(response));
+ expect(ld['@type']).toBe('BlogPosting');expect(ld.headline).toBe(e.title);
+ expect(ld).not.toHaveProperty('author');expect(ld).not.toHaveProperty('dateModified');
+ expect(ld.datePublished).toBe(e.date);
 });

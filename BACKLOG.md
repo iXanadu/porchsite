@@ -88,8 +88,10 @@ Prefixes: `CF-` Cloudflare edition, `SV-` server edition, `TH-` themes,
    datePublished, dateModified and image only when displayed, both editions.
    Paired renderer projection and current-suite coverage pass; all looks
    agree, including private and owner representations. Database row costs
-   are unchanged against the published predecessor. CPU, deliberate article
-   and card fault controls, upgrade checks and independent review remain.
+   were unchanged against the published predecessor. The fallback's footer
+   name no longer supplies an article author; fresh native coverage and a
+   combined-source cost record are required for that correction. CPU,
+   deliberate article and card faults, upgrades and independent review remain.
 12. **AF-10** IN-PROGRESS (owner, 2026-10-18, same test): in a list page's Markdown
    copy (index.md), cards run together as long link labels. Each card
    should be its own list item: `- [Title](url): summary`.

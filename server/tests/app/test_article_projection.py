@@ -94,3 +94,17 @@ def test_af_markdown_card_items_shared(card):
     for field in card.get('extra',[]): assert field in md
     for field in card.get('absent',[]): assert field not in md
     assert 'data-sk-projection' not in md
+
+
+def test_af_jsonld_visible_fields_fallback_footer_is_not_article_author_evidence():
+    from server.app.builtin import entry_page
+    from server.app.public_projection import article_projection
+    v=sample_view(built_in()['product-page'],json.loads((ROOT/'themes/product-page/sample.json').read_text()),NOW)
+    e=next(e for e in v.entries if not e.get('external_url'))
+    v.site['owner_name']='Visible footer owner'
+    response=entry_page(v,e['page'],ORIGIN,ORIGIN)
+    assert 'Visible footer owner' in response.body.decode()
+    ld=data(v,e,article_projection(response))
+    assert ld['@type']=='BlogPosting' and ld['headline']==e['title']
+    assert 'author' not in ld and 'dateModified' not in ld
+    assert ld['datePublished']==e['date']

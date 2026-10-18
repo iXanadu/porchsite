@@ -246,7 +246,7 @@ export function entryPage(v: SiteView, address: string, origin = "", canonicalOr
   }${e.cover ? html`<img class="cover" src="${e.cover}" alt="${e.cover_alt}">` : ""}${
     (e.stats ?? []).length ? html`<div class="stats">${e.stats.map((x: Data) => html`<div class="stat"><b>${x.value}</b><span>${x.label}</span></div>`)}</div>` : ""
   }${raw(body)}${e.tags.length ? html`<p class="tags">${e.tags.map((t: string) => html`<span class="meta">#${t}</span> `)}</p>` : ""}</article>`;
-  return withArticleProjection(page(v, `${e.title} · ${v.site.title}`, e.summary || e.title, main, "entry", e.id, origin, body),{entryId:e.id,origin:canonicalOrigin,description:!!e.summary,datePublished:true,image:!!e.cover,author:!!v.site.owner_name});
+  return withArticleProjection(page(v, `${e.title} · ${v.site.title}`, e.summary || e.title, main, "entry", e.id, origin, body),{entryId:e.id,origin:canonicalOrigin,description:!!e.summary,datePublished:true,image:!!e.cover});
 }
 
 /**

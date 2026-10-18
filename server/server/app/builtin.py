@@ -250,7 +250,7 @@ def entry_page(v: SiteView, address: str, origin: str = "", canonical_origin="")
         e["id"],
         origin,
         body,
-    ),{'entryId':e['id'],'origin':canonical_origin,'description':bool(e.get('summary')),'datePublished':True,'image':bool(e.get('cover')),'author':bool(v.site.get('owner_name'))})
+    ),{'entryId':e['id'],'origin':canonical_origin,'description':bool(e.get('summary')),'datePublished':True,'image':bool(e.get('cover'))})
 
 
 _SEG = re.compile(rf"^/([a-z][a-z0-9-]{{0,29}})(/{DOT}*)?\Z")
