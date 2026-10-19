@@ -321,9 +321,9 @@ for (const theme of Object.values(THEMES)) {
   for (const template of [...Object.values(theme.pages), ...Object.values(theme.partials)]) Mustache.parse(template);
 }
 
-export function render(t: Theme, page: string, view: Data, policy?: { sources: unknown; origin: string },cacheable=true,projection?:{cards?:boolean;article?:Partial<ArticleProjection>}): string {
+export function render(t: Theme, page: string, view: Data, policy?: { sources: unknown; origin: string },cacheable=true,projection?:{article?:Partial<ArticleProjection>}): string {
   if (t.manifest?.heading_ids === true || t.manifest?.body_h1_as_h2 === true) view = headingBodies(view, t.manifest.heading_ids === true, t.manifest.body_h1_as_h2 === true);
-  const writer=(projection?.cards||projection?.article)&&reviewedProjection(t)?new ProjectionWriter(projection.article?view.entry:undefined,!!projection.cards,cacheable):undefined;
+  const writer=projection?.article&&reviewedProjection(t)?new ProjectionWriter(view.entry,cacheable):undefined;
   const rendered=writer?writer.render(t.pages[page],view,t.partials):cacheable?Mustache.render(t.pages[page],view,t.partials):new Mustache.Writer().render(t.pages[page],view,t.partials);
   if(writer&&projection?.article)Object.assign(projection.article,writer.article);
   return finishEmbeds(rendered, policy?.sources, policy?.origin, view);

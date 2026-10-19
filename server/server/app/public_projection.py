@@ -1,14 +1,5 @@
 """Request-local renderer provenance; never a header, stored field or authority."""
 
-def markdown_request(req):
-    req.scope['_porchsite_markdown_projection']=True
-    return req
-
-
-def projects_cards(req):
-    return req.scope.get('_porchsite_markdown_projection') is True
-
-
 def article_projection(response):
     return getattr(response,'_porchsite_article_projection',None)
 

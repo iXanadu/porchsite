@@ -1,7 +1,7 @@
 /** Public data twins. The caller must run the private-site gate first. */
 import { structuredBlock,structuredViewBlock } from './structured-data';
 import { markdownDocument } from './agent-markdown';
-import {markdownRequest,articleProjection} from './public-projection';
+import {articleProjection} from './public-projection';
 import { markdownPath, pagePath, pageQuery, representation, sessionRequest } from './public-http';
 type Route=(req:Request)=>Promise<Response>;
 const MD={'Content-Type':'text/markdown; charset=utf-8','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; base-uri 'none'; frame-ancestors 'none'",'Link':'</llms.txt>; rel="describedby"'};
@@ -14,20 +14,20 @@ export async function agentPage(req:Request,route:Route,map:()=>Promise<Response
   const base=markdownPath(path);
   if(base || /\/index\.md\/?$/.test(path)) {
     if(!base)return notFound(req);
-    const response=await route(markdownRequest(anonymous(req,base,true)));
+    const response=await route(anonymous(req,base,true));
     if(base==='/archive/'&&response.status===400)return response;
     if(!isHTML(response))return notFound(req);
     return new Response(markdownDocument(await response.text(),new URL(base+pageQuery(req,base),req.url).href).markdown,{headers:MD});
   }
   const selected=pagePath(path)?representation(req.headers.get('Accept')):'html';
   const anonymousMarkdown=selected==='markdown'&&!sessionRequest(req);
-  const response=await route(anonymousMarkdown?markdownRequest(anonymous(req,path,true)):req);
+  const response=await route(anonymousMarkdown?anonymous(req,path,true):req);
   if(!pagePath(path)||!isHTML(response))return response;
   const headers=new Headers(response.headers);
   const vary=headers.get('Vary');headers.set('Vary',vary?`${vary}, Accept`:'Accept');headers.delete('Content-Length');
   if(selected===null)return new Response(null,{status:406,headers:{'Vary':'Accept','Cache-Control':'private, no-store, no-transform'}});
   if(selected==='markdown') {
-    const visitor=anonymousMarkdown?response:await route(markdownRequest(anonymous(req,path,true)));
+    const visitor=anonymousMarkdown?response:await route(anonymous(req,path,true));
     if(!isHTML(visitor))return visitor;
     return new Response(markdownDocument(await visitor.text(),new URL(path+pageQuery(req,path),req.url).href).markdown,{headers:{...MD,Vary:headers.get('Vary')!}});
   }

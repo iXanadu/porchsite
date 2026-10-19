@@ -2,9 +2,8 @@ import {it,expect} from 'vitest';
 import Mustache from 'mustache';
 import {THEMES} from '../src/themes.gen';
 import {sampleView} from '../src/themecheck';
-import {render,homeView,entryView} from '../src/theme';
+import {render,entryView} from '../src/theme';
 import {structuredViewBlock} from '../src/structured-data';
-import {markdownDocument,mdText,inlineText} from '../src/agent-markdown';
 import {entryPage} from '../src/site';
 import {articleProjection} from '../src/public-projection';
 import {reviewedProjection} from '../src/theme-projection';
@@ -41,17 +40,6 @@ for(const [look,sample] of Object.entries(samples))it('af_jsonld_visible_fields 
   const unproved=data(v,e);expect(unproved).not.toHaveProperty('datePublished');expect(unproved).not.toHaveProperty('image');
  }
 });
-for(const [look,sample] of Object.entries(samples))it('af_markdown_card_items rendered boundaries '+look,()=>{
- const t=THEMES[look],v=sampleView(t,sample,now),view=homeView(v,'fixed',origin);
- const html=render(t,'home',view,undefined,true,{cards:true});
- const md=markdownDocument(html,origin+'/').markdown;
- for(const card of v.cards){
-  // Some samples intentionally omit a group from their home page.
-  if(!html.includes(card.name.replace(/&/g,'&amp;')))continue;
-  const label=mdText(inlineText(card.name));
-  expect(md.split('\n').some(line=>line.startsWith('- ['+label+'](<')||line.startsWith('- '+label+':')),look+': '+card.name).toBe(true);
- }
-});
 it('af_jsonld_visible_fields installed markup cannot grant metadata by coincidence',()=>{
  const t=structuredClone(THEMES['product-page']);
  t.pages.entry=t.pages.entry.replace('<h1>','<p hidden>{{site.owner_name}} {{entry.date_long}}</p><h1>');
@@ -67,18 +55,6 @@ it('af_jsonld_visible_fields script delimiters and hidden precision remain inert
  expect(block.match(/<script/g)).toHaveLength(1);expect(block).not.toContain('bad()</script>');
  const ld=JSON.parse(block.slice(35,-9));expect(ld.headline).toBe(e.title);expect(ld).not.toHaveProperty('datePublished');
 });
-
-import fixture from '../../spec/fixtures/article-projection.json';
-import {projectRenderedCard} from '../src/agent-markdown';
-for(const card of fixture.cards)it('af_markdown_card_items shared '+card.name,()=>{
- const container='list' in card&&card.list?'ul':'main';
- const md=markdownDocument('<'+container+'>'+projectRenderedCard(card.html)+'</'+container+'>',origin,false).markdown;
- expect(md.split('\n').filter(line=>line.startsWith('- '))).toEqual([card.line]);
- for(const field of card.extra??[])expect(md).toContain(field);
- for(const field of card.absent??[])expect(md).not.toContain(field);
- expect(md).not.toContain('data-sk-projection');
-});
-
 
 it('af_jsonld_visible_fields fallback footer is not article author evidence',async()=>{
  const v=sampleView(THEMES['product-page'],sample10,now),e=v.entries.find(e=>!e.external_url)!;

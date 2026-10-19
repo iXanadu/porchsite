@@ -27,7 +27,7 @@ async def seed(db):
 
 
 @pytest.mark.parametrize('mode',['live','copies','responses'])
-async def test_af_article_card_http_convergence_and_private_boundary(db,http,app,mode):
+async def test_af_article_http_convergence_and_private_boundary(db,http,app,mode):
     site,entry=await seed(db)
     app.settings=replace(app.settings,site_url=ORIGIN,public_artifacts=mode=='copies',public_responses=mode=='responses')
     async def get(path,**kwargs):
@@ -59,9 +59,7 @@ async def test_af_article_card_http_convergence_and_private_boundary(db,http,app
     selected=await get('/',headers={'Accept':'text/markdown'})
     assert selected.content==direct.content and selected.headers['etag']==direct.headers['etag']
     md=direct.text
-    assert '- [Public card](<https://example.com/card>): Public card summary' in md
-    assert '- Mention card: Mention card summary' in md and 'Private canary' not in md
-    assert '[Public card Public card summary]' not in md and 'data-sk-projection' not in md
+    assert 'Private canary' not in md
     hidden=await content.update_item(db,ACTOR,site['id'],site['version'],{'private':True})
     await approvals.publish_now(db,[{'id':hidden['id'],'version':hidden['version']}],'',ORIGIN)
     denied=await get(path,headers={'If-None-Match':first.headers['etag']})

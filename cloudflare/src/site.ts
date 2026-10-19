@@ -1,5 +1,4 @@
 import {withArticleProjection} from './public-projection';
-import {projectRenderedCard} from './agent-markdown';
 import { streamItems } from "./theme";
 import { archiveMain, type ArchiveFilter } from "./archive";
 import { sourceData } from "./embed-storage";
@@ -183,44 +182,41 @@ function page(v: SiteView, title: string, description: string, main: Raw, kind: 
   );
 }
 
-function cardText(value:unknown,field:string,project:boolean):Raw|string {return project?html`<span data-sk-projection="${field}">${value}</span>`:String(value??'');}
-function projectedCard(value:Raw,project:boolean):Raw {return project?raw(projectRenderedCard(value.html)):value;}
-
-function entryTile(e: Data, stream: Data, project=false): Raw {
-  return projectedCard(html`<div class="card">${e.cover ? html`<a href="${e.url}"><img class="cover" src="${e.cover}" alt="${e.cover_alt}" loading="lazy"></a>` : ""}<div class="meta">${longDate(e.date)}</div><h3><a href="${e.url}">${cardText(e.title,"title",project)}</a></h3>${
-    e.summary ? html`<p>${cardText(e.summary,"summary",project)}</p>` : ""
-  }${e.external_url ? html`<a href="${e.url}">${stream.link_label || "Read"} →</a>` : ""}</div>`,project);
+function entryTile(e: Data, stream: Data): Raw {
+  return html`<div class="card">${e.cover ? html`<a href="${e.url}"><img class="cover" src="${e.cover}" alt="${e.cover_alt}" loading="lazy"></a>` : ""}<div class="meta">${longDate(e.date)}</div><h3><a href="${e.url}">${e.title}</a></h3>${
+    e.summary ? html`<p>${e.summary}</p>` : ""
+  }${e.external_url ? html`<a href="${e.url}">${stream.link_label || "Read"} →</a>` : ""}</div>`;
 }
 
-function streamSection(v: SiteView, stream: Data,project=false): Raw | string {
+function streamSection(v: SiteView, stream: Data): Raw | string {
   const items = streamItems(v.entries.filter((e) => e.stream === stream.id), stream).slice(0, 10);
   if (!items.length) return "";
   const head = html`<h2>${stream.title}</h2>${stream.byline ? html`<p class="byline">${stream.byline}</p>` : ""}`;
   return stream.layout === "cards"
-    ? html`<section id="${stream.id}">${head}<div class="cards">${items.map((e) => entryTile(e, stream,project))}</div></section>`
-    : html`<section id="${stream.id}">${head}${items.map(e=>entryCard(e,project))}</section>`;
+    ? html`<section id="${stream.id}">${head}<div class="cards">${items.map((e) => entryTile(e, stream))}</div></section>`
+    : html`<section id="${stream.id}">${head}${items.map(entryCard)}</section>`;
 }
 
-function entryCard(e: Data, project=false): Raw {
-  return projectedCard(html`<div class="entry">${e.cover ? html`<a href="${e.url}"><img class="cover" src="${e.cover}" alt="${e.cover_alt}" loading="lazy"></a>` : ""}<div class="meta">${longDate(e.date)}</div><h3><a href="${e.url}">${cardText(e.title,"title",project)}</a></h3>${
-    e.summary ? html`<p>${cardText(e.summary,"summary",project)}</p>` : ""
-  }</div>`,project);
+function entryCard(e: Data): Raw {
+  return html`<div class="entry">${e.cover ? html`<a href="${e.url}"><img class="cover" src="${e.cover}" alt="${e.cover_alt}" loading="lazy"></a>` : ""}<div class="meta">${longDate(e.date)}</div><h3><a href="${e.url}">${e.title}</a></h3>${
+    e.summary ? html`<p>${e.summary}</p>` : ""
+  }</div>`;
 }
 
-export function home(v: SiteView, origin = "", project=false): Response {
+export function home(v: SiteView, origin = ""): Response {
   const s = v.site;
   const streams = s.streams as Data[];
   const named = new Set(s.sections as string[]);
   const sections: Record<string, Raw | string> = {
     // "entries" stands for every stream the owner didn't place by name.
-    entries: html`${streams.filter((x) => !named.has(x.id)).map((x) => raw(String(streamSection(v, x,project))))}`,
-    ...Object.fromEntries(streams.map((x) => [x.id, streamSection(v, x,project)])),
+    entries: html`${streams.filter((x) => !named.has(x.id)).map((x) => raw(String(streamSection(v, x))))}`,
+    ...Object.fromEntries(streams.map((x) => [x.id, streamSection(v, x)])),
     cards: v.cards.length
       ? html`<section><h2>${s.cards_title}</h2><div class="cards">${v.cards.map(
           (c) =>
-            projectedCard(html`<div class="card">${c.image ? html`<img class="cover" src="${c.image}" alt="${c.image_alt}" loading="lazy">` : ""}<h3>${cardText(c.name,"title",project)} ${c.badge ?? c.status ? html`<span class="badge">${c.badge ?? c.status}</span>` : ""}</h3><p>${cardText(c.description,"summary",project)}</p>${
+            html`<div class="card">${c.image ? html`<img class="cover" src="${c.image}" alt="${c.image_alt}" loading="lazy">` : ""}<h3>${c.name} ${c.badge ?? c.status ? html`<span class="badge">${c.badge ?? c.status}</span>` : ""}</h3><p>${c.description}</p>${
               c.link ? html`<a href="${c.link}">${c.link_label || c.link}</a>` : ""
-            }</div>`,project),
+            }</div>`,
         )}</div></section>`
       : "",
     notes: v.notes.length
@@ -279,6 +275,6 @@ export function notFound(v: SiteView, origin = ""): Response {
 
 export { toItem };
 
-export function allArchivePage(v: SiteView, filter: ArchiveFilter, origin: string, streamArchives = true,project=false): Response {
- return page(v, `${v.site.archive.title} · ${v.site.title}`, v.site.description, archiveMain(v,filter,streamArchives,project?projectRenderedCard:undefined), "archive-all", "", origin, undefined, `${origin}/archive/`);
+export function allArchivePage(v: SiteView, filter: ArchiveFilter, origin: string, streamArchives = true): Response {
+ return page(v, `${v.site.archive.title} · ${v.site.title}`, v.site.description, archiveMain(v,filter,streamArchives), "archive-all", "", origin, undefined, `${origin}/archive/`);
 }

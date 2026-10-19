@@ -7245,7 +7245,10 @@ projection in both editions. It adds no content field, route, capability,
 authority, schema migration or third-party lookup. It does not implement a
 revision-witness optimization. Existing public/private access gates, approved
 view validation, clock proof, conditional handling and cache isolation remain
-required. Implementation waits for this amendment's review.
+required. AF-9 and AF-10 are implemented and reviewed as separate paired-edition
+changes. AF-9 implements the article metadata rules below. AF-10 remains
+pending, with the existing Markdown card representation retained until a
+separate candidate satisfies its correctness and performance gates.
 
 #### AF-9: an entry describes its published article
 
@@ -7332,7 +7335,12 @@ request may be introduced to fill these properties. Missing optional facts
 mean omission. HTML-only fallback cannot invent article metadata it cannot
 prove. Draft, pending, private and external-only entries remain excluded.
 
-#### AF-10: each visible list card has its own Markdown item
+#### AF-10: each visible list card has its own Markdown item (pending)
+
+Implementation status: pending as a separate change. The AF-9 article-only
+release retains the existing Markdown card representation. The requirements
+below apply to the future AF-10 implementation and are not implemented by
+AF-9. AF-9 must independently pass every declared performance class.
 
 On a page that lists cards, each visible card becomes one separate Markdown
 list item in the same visible order and section/group as visitor HTML:
@@ -7396,7 +7404,9 @@ published predecessor on the combined implementation. Any increase must be
 reported and follows the normal justification/owner-approval gate. No new
 CPU or hosted performance claim follows from a formatting improvement.
 
-Before runtime freeze, both editions must prove:
+Before each runtime freeze, both editions must prove the requirements below
+that apply to that implemented section. Card-specific cases are AF-10 gates
+and remain pending for the AF-9-only candidate:
 
 - Shared exact JSON-LD fixtures for stream entries/custom stream paths,
   optional missing owner/date/image, Unicode/script-breakout payloads,
@@ -7422,7 +7432,10 @@ Before runtime freeze, both editions must prove:
   source, disabled JSON escaping, summary folded back into the link label,
   multiple cards coalesced into one item and reused old validators.
 
-Implementation remains a single paired-edition change after spec review.
+Each implementation remains a paired-edition change after spec review.
+AF-9 may ship independently only after its own full validation and all four
+declared CPU classes pass; an entry-only improvement does not waive a
+regression on home HTML, Markdown or conditional requests.
 AF-9/AF-10 are separate from PERF-9a and its counter contract; changing public
 runtime sources must also deliberately update/review any strict-count source
 inventory present in the integration base, never auto-bless new hashes.

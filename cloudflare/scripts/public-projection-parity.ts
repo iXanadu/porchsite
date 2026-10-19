@@ -18,7 +18,7 @@ async function main(){
   function page(path:string,kind:string,view:Record<string,any>,e?:Record<string,any>){
    const article=e?{entryId:e.id,origin}:undefined;
    const html=render(t,kind,view,undefined,true,{article});
-   const mdhtml=render(t,kind,view,undefined,true,{cards:true});
+   const mdhtml=render(t,kind,view);
    pages[path]={html:html.replace('</head>',structuredViewBlock(v,origin+path,article)+'</head>'),markdown:markdownDocument(mdhtml,origin+path).markdown};
   }
   page('/','home',homeView(v,'fixed',origin));
@@ -33,9 +33,9 @@ async function main(){
   page('/missing/','not_found',notFoundView(v,'fixed',origin));
   const fallback:Record<string,unknown>={};
   async function plain(path:string,response:Response,md:Response){fallback[path]={html:(await response.text()).replace('</head>',structuredViewBlock(v,origin+path,articleProjection(response))+'</head>'),markdown:markdownDocument(await md.text(),origin+path).markdown};}
-  await plain('/',home(v,origin),home(v,origin,true));
+  await plain('/',home(v,origin),home(v,origin));
   for(const e of v.entries)if(!e.external_url)await plain(e.page,entryPage(v,e.page,origin,origin)!,entryPage(v,e.page,origin,origin)!);
-  await plain('/archive/',allArchivePage(v,{sort:'date',stream:'',tag:''},origin),allArchivePage(v,{sort:'date',stream:'',tag:''},origin,true,true));
+  await plain('/archive/',allArchivePage(v,{sort:'date',stream:'',tag:''},origin),allArchivePage(v,{sort:'date',stream:'',tag:''},origin,true));
   out[name]={pages,fallback};
  }
  process.stdout.write(JSON.stringify(out));

@@ -1,5 +1,4 @@
 from .public_projection import with_article_projection
-from .agent_markdown import project_rendered_card
 """The built-in look: the public site when the site item names no installed
 theme (its default, "built-in"). Every word on it comes from content (SPEC
 §6). Port of the page half of cloudflare/src/site.ts (home, entryPage,
@@ -99,51 +98,42 @@ def _cover(e: Data, cls: str = "cover", lazy: bool = True) -> str:
     return f'<img class="{cls}" src="{esc(e["cover"])}" alt="{esc(e.get("cover_alt"))}"{' loading="lazy"' if lazy else ""}>'
 
 
-def _card_text(value,field,project):
-    value=esc(value)
-    return '<span data-sk-projection="'+field+'">'+value+'</span>' if project else value
-
-
-def _project_card(value,project):
-    return project_rendered_card(value) if project else value
-
-
-def _entry_tile(e: Data, stream: Data, project=False) -> str:
+def _entry_tile(e: Data, stream: Data) -> str:
     cover = f'<a href="{esc(e["url"])}">{_cover(e)}</a>' if e.get("cover") else ""
-    summary = f"<p>{_card_text(e['summary'],'summary',project)}</p>" if e.get("summary") else ""
+    summary = f"<p>{esc(e['summary'])}</p>" if e.get("summary") else ""
     out = (
         f'<a href="{esc(e["url"])}">{esc(stream.get("link_label") or "Read")} →</a>'
         if e.get("external_url")
         else ""
     )
-    return _project_card((
+    return (
         f'<div class="card">{cover}<div class="meta">{esc(long_date(e["date"]))}</div>'
-        f'<h3><a href="{esc(e["url"])}">{_card_text(e['title'],'title',project)}</a></h3>{summary}{out}</div>'
-    ),project)
+        f'<h3><a href="{esc(e["url"])}">{esc(e["title"])}</a></h3>{summary}{out}</div>'
+    )
 
 
-def _entry_card(e: Data, project=False) -> str:
+def _entry_card(e: Data) -> str:
     cover = f'<a href="{esc(e["url"])}">{_cover(e)}</a>' if e.get("cover") else ""
-    summary = f"<p>{_card_text(e['summary'],'summary',project)}</p>" if e.get("summary") else ""
-    return _project_card((
+    summary = f"<p>{esc(e['summary'])}</p>" if e.get("summary") else ""
+    return (
         f'<div class="entry">{cover}<div class="meta">{esc(long_date(e["date"]))}</div>'
-        f'<h3><a href="{esc(e["url"])}">{_card_text(e['title'],'title',project)}</a></h3>{summary}</div>'
-    ),project)
+        f'<h3><a href="{esc(e["url"])}">{esc(e["title"])}</a></h3>{summary}</div>'
+    )
 
 
-def _stream_section(v: SiteView, stream: Data, project=False) -> str:
+def _stream_section(v: SiteView, stream: Data) -> str:
     items = stream_items([e for e in v.entries if e["stream"] == stream["id"]], stream)[:10]
     if not items:
         return ""
     byline = f'<p class="byline">{esc(stream["byline"])}</p>' if stream.get("byline") else ""
     head = f"<h2>{esc(stream['title'])}</h2>{byline}"
     if stream.get("layout") == "cards":
-        tiles = "".join(_entry_tile(e, stream,project) for e in items)
+        tiles = "".join(_entry_tile(e, stream) for e in items)
         return f'<section id="{esc(stream["id"])}">{head}<div class="cards">{tiles}</div></section>'
-    return f'<section id="{esc(stream["id"])}">{head}{"".join(_entry_card(e,project) for e in items)}</section>'
+    return f'<section id="{esc(stream["id"])}">{head}{"".join(_entry_card(e) for e in items)}</section>'
 
 
-def _card(c: Data, project=False) -> str:
+def _card(c: Data) -> str:
     image = (
         f'<img class="cover" src="{esc(c["image"])}" alt="{esc(c.get("image_alt"))}" loading="lazy">'
         if c.get("image")
@@ -156,21 +146,21 @@ def _card(c: Data, project=False) -> str:
         if c.get("link")
         else ""
     )
-    return _project_card((
-        f'<div class="card">{image}<h3>{_card_text(c['name'],'title',project)} {badge_html}</h3>'
-        f"<p>{_card_text(c['description'],'summary',project)}</p>{link}</div>"
-    ),project)
+    return (
+        f'<div class="card">{image}<h3>{esc(c["name"])} {badge_html}</h3>'
+        f"<p>{esc(c['description'])}</p>{link}</div>"
+    )
 
 
-def home(v: SiteView, origin: str = "", project=False) -> Response:
+def home(v: SiteView, origin: str = "") -> Response:
     s = v.site
     streams: list[Data] = s["streams"]
     named = set(s["sections"])
     sections: dict[str, str] = {
         # "entries" stands for every stream the owner didn't place by name.
-        "entries": "".join(_stream_section(v, x,project) for x in streams if x["id"] not in named),
-        **{x["id"]: _stream_section(v, x,project) for x in streams},
-        "cards": f'<section><h2>{esc(s["cards_title"])}</h2><div class="cards">{"".join(_card(c,project) for c in v.cards)}</div></section>'
+        "entries": "".join(_stream_section(v, x) for x in streams if x["id"] not in named),
+        **{x["id"]: _stream_section(v, x) for x in streams},
+        "cards": f'<section><h2>{esc(s["cards_title"])}</h2><div class="cards">{"".join(_card(c) for c in v.cards)}</div></section>'
         if v.cards
         else "",
         "notes": "<section><h2>"
@@ -310,12 +300,12 @@ def not_found(v: SiteView, origin: str = "") -> Response:
     )
 
 
-def all_archive_page(v, selected, origin, stream_archives=True,project=False):
+def all_archive_page(v, selected, origin, stream_archives=True):
     return page(
         v,
         f"{v.site['archive']['title']} · {v.site['title']}",
         v.site["description"],
-        archive_main(v, selected, stream_archives,project_rendered_card if project else None),
+        archive_main(v, selected, stream_archives),
         "archive-all",
         origin=origin,
         canonical=f"{origin}/archive/",

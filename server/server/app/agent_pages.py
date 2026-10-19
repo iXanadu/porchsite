@@ -3,7 +3,7 @@ import re
 from starlette.requests import Request
 from starlette.responses import Response
 from .agent_markdown import markdown_document
-from .public_projection import markdown_request,article_projection
+from .public_projection import article_projection
 from .public_http import markdown_path, page_path, page_query, representation, session_request
 
 from .structured_data import structured_block, structured_view_block
@@ -29,7 +29,7 @@ async def agent_page(req, route, map_response, origin, not_found, view=None):
     if base or re.search(r'/index\.md/?$', path):
         if not base:
             return await not_found(req)
-        response = await route(markdown_request(anonymous(req, base, True)))
+        response = await route(anonymous(req, base, True))
         if base == '/archive/' and response.status_code == 400:
             return response
         if not is_html(response):
@@ -37,7 +37,7 @@ async def agent_page(req, route, map_response, origin, not_found, view=None):
         return Response(markdown_document(response.body.decode(), origin+base+page_query(req, base))['markdown'], headers=MD)
     selected = representation(req.headers.get('Accept')) if page_path(path) else 'html'
     anonymous_markdown = selected == 'markdown' and not session_request(req)
-    response = await route(markdown_request(anonymous(req, path, True)) if anonymous_markdown else req)
+    response = await route(anonymous(req, path, True) if anonymous_markdown else req)
     if not page_path(path) or not is_html(response):
         return response
     headers = dict(response.headers)
@@ -46,7 +46,7 @@ async def agent_page(req, route, map_response, origin, not_found, view=None):
     if selected is None:
         return Response(None, status_code=406, headers={'Vary': 'Accept', 'Cache-Control': 'private, no-store, no-transform'})
     if selected == 'markdown':
-        visitor = response if anonymous_markdown else await route(markdown_request(anonymous(req, path, True)))
+        visitor = response if anonymous_markdown else await route(anonymous(req, path, True))
         if not is_html(visitor):
             return visitor
         return Response(markdown_document(visitor.body.decode(), origin+path+page_query(req, path))['markdown'], headers={**MD, 'Vary': headers['vary']})

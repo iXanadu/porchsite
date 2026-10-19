@@ -24,7 +24,7 @@ async function seed(){
  const cards=[];for(const [name,visibility] of [['Public card','public'],['Mention card','mention'],['Private canary','private']] as const)cards.push(await content.createItem(db,actor,'card',{name,description:name+' summary',visibility,link:'https://example.com/card',badge:'Restricted badge',subtitle:'Restricted subtitle'},undefined));
  await approvals.publishNow(db,[site,entry,...cards].map(x=>({id:x.id,version:x.version})),'',origin);return {site,entry};
 }
-for(const mode of ['live','copies','responses'])it('af_article_card_http convergence and private boundary '+mode,async()=>{
+for(const mode of ['live','copies','responses'])it('af_article_http convergence and private boundary '+mode,async()=>{
  const {site,entry}=await seed(),settings={...base,PUBLIC_ARTIFACTS:mode==='copies'?'1':'',PUBLIC_RESPONSES:mode==='responses'?'1':''};
  const get=(path:string,headers:Record<string,string>={},method='GET')=>handle(new Request(origin+path,{headers,method}),settings);
  const path='/journal/'+entry.slug+'/',first=await get(path),body=await first.text();
@@ -40,8 +40,7 @@ for(const mode of ['live','copies','responses'])it('af_article_card_http converg
  const old=await get(path,{'If-None-Match':priorTag!});expect(old.status).toBe(200);expect(await old.text()).toBe(body);
  const direct=await get('/index.md'),md=await direct.text(),selected=await get('/',{Accept:'text/markdown'});
  expect(await selected.text()).toBe(md);expect(selected.headers.get('ETag')).toBe(direct.headers.get('ETag'));
- expect(md).toContain('- [Public card](<https://example.com/card>): Public card summary');expect(md).toContain('- Mention card: Mention card summary');expect(md).not.toContain('Private canary');
- expect(md).not.toContain('[Public card Public card summary]');expect(md).not.toContain('data-sk-projection');
+ expect(md).not.toContain('Private canary');
  const hidden=await content.updateItem(db,actor,site.id,site.version,{private:true});await approvals.publishNow(db,[{id:hidden.id,version:hidden.version}],'',origin);
  const denied=await get(path,{'If-None-Match':first.headers.get('ETag')!});expect(denied.status).toBe(404);expect(denied.headers.has('ETag')).toBe(false);expect(await denied.text()).not.toContain('Published entry');
 });

@@ -8,7 +8,7 @@ import pytest
 from server.app.themes import built_in
 from server.app.themecheck import sample_view
 from server.app.theme import render
-from server.spec.theme import home_view,entry_view
+from server.spec.theme import entry_view
 from server.app.structured_data import structured_view_block
 from server.app.agent_markdown import markdown_document,md_text,inline_text
 from server.app.theme_projection import reviewed_projection
@@ -46,18 +46,6 @@ def test_af_jsonld_visible_fields_renderer_provenance(look):
         assert 'datePublished' not in unproved and 'image' not in unproved
 
 
-@pytest.mark.parametrize('look',LOOKS)
-def test_af_markdown_card_items_rendered_boundaries(look):
-    t=built_in()[look]
-    v=sample_view(t,json.loads((ROOT/'themes'/look/'sample.json').read_text()),NOW)
-    html=render(t,'home',home_view(v,'fixed',ORIGIN),projection={'cards':True})
-    md=markdown_document(html,ORIGIN+'/')['markdown']
-    for card in v.cards:
-        if card['name'].replace('&','&amp;') not in html: continue
-        label=md_text(inline_text(card['name']))
-        assert any(line.startswith('- ['+label+'](<') or line.startswith('- '+label+':') for line in md.split('\n')),(look,card['name'])
-
-
 def test_af_jsonld_visible_fields_installed_markup_cannot_grant_metadata():
     t=deepcopy(built_in()['product-page'])
     t['pages']['entry']=t['pages']['entry'].replace('<h1>','<p hidden>{{site.owner_name}} {{entry.date_long}}</p><h1>')
@@ -80,20 +68,6 @@ def test_af_jsonld_visible_fields_script_delimiters_and_invalid_date():
     assert len(re.findall('<script',block))==1 and 'bad()</script>' not in block
     ld=json.loads(block[35:-9])
     assert ld['headline']==e['title'] and 'datePublished' not in ld
-
-
-FIXTURE=json.loads((ROOT/'spec/fixtures/article-projection.json').read_text())
-
-
-@pytest.mark.parametrize('card',FIXTURE['cards'],ids=lambda c:c['name'])
-def test_af_markdown_card_items_shared(card):
-    from server.app.agent_markdown import project_rendered_card
-    container='ul' if card.get('list') else 'main'
-    md=markdown_document('<'+container+'>'+project_rendered_card(card['html'])+'</'+container+'>',ORIGIN,False)['markdown']
-    assert [line for line in md.split('\n') if line.startswith('- ')]==[card['line']]
-    for field in card.get('extra',[]): assert field in md
-    for field in card.get('absent',[]): assert field not in md
-    assert 'data-sk-projection' not in md
 
 
 def test_af_jsonld_visible_fields_fallback_footer_is_not_article_author_evidence():

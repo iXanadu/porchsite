@@ -89,19 +89,17 @@ Prefixes: `CF-` Cloudflare edition, `SV-` server edition, `TH-` themes,
    Paired renderer projection and current-suite coverage pass; all looks
    agree, including private and owner representations. Database row costs
    are unchanged against the published visit-stats counter release. The
-   fallback's footer name no longer supplies an article author; fresh full
-   suites and the merged-source cost record pass. HELD by the declared
-   96-process CPU gate: entry HTML paired median +8.24 ms (96.14% interval
-   +1.83 to +21.50), Markdown +4.21 ms (interval spans zero). No retries or
-   discarded samples. The successor reuses startup-parsed templates, restores whole-array token
-   dispatch and limits provenance work to eligible fields. Offline checks keep
-   all 12 looks identical across 90 sample pages on both editions. Prior row
-   records and native proofs are stale for this successor; fresh full suites,
-   costs and a reviewed CPU gate are required. Upgrades and independent
-   acceptance are still unrun.
+   fallback's footer name no longer supplies an article author. The combined
+   article/card candidates remain held by their two retained CPU cohorts.
+   This candidate contains article metadata only, with shared parsed templates;
+   card projection is deferred. The retained row record is stale for this
+   split. Fresh suites, row costs, parity and all four
+   declared CPU classes must pass before upgrade and independent acceptance.
 12. **AF-10** IN-PROGRESS (owner, 2026-10-18, same test): in a list page's Markdown
    copy (index.md), cards run together as long link labels. Each card
-   should be its own list item: `- [Title](url): summary`.
+   should be its own list item: `- [Title](url): summary`. Deferred from the
+   article-only candidate after a CPU HOLD. Attribute token traversal and
+   repeated fragment parsing; design one page-level card conversion pass.
 
 13. **PERF-12** OPEN (Hand, hosted on porchsite.dev, a55686c, 2026-10-18):
    cold page GET CPU averages 10.2-10.4 ms (p50 8-8.5), at the free

@@ -1,4 +1,4 @@
-import {projectsCards,withArticleProjection,articleProjection,markdownRequest} from './public-projection';
+import {withArticleProjection,articleProjection} from './public-projection';
 import type {ArticleProjection} from './public-projection';
 import {readRevision,initialFacts} from './content-revision';
 import {dailyOwnerAuthorized,optionalD1} from './daily-limit';
@@ -239,7 +239,7 @@ async function themedPage(req: Request, env: Env, path: string, grant?:()=>Promi
   if ((path === "/archive/" || path === "/archive") && v.site.archive?.enabled) {
     const filters = archiveFilter(new URL(req.url).searchParams);
     if (path === "/archive") return new Response(null, {status:301, headers:{Location:"/archive/"+new URL(req.url).search, "Cache-Control":"no-cache"}});
-    return ownerSitePage(env.DB, req, site.allArchivePage(v,filters,origin,!!await themes.load(env.DB,String(v.site.theme)),projectsCards(req)));
+    return ownerSitePage(env.DB, req, site.allArchivePage(v,filters,origin,!!await themes.load(env.DB,String(v.site.theme))));
   }
   const policy = {sources: v.site.embed_sources, origin};
   const page = (body: string) => ownerSitePage(env.DB, req, themedHtml(body, 200, policy.sources, origin));
@@ -257,7 +257,7 @@ async function themedPage(req: Request, env: Env, path: string, grant?:()=>Promi
   const release = v.updated.replace(/[^0-9A-Za-z]/g, "") || "0";
   const st = /^\/static\/([a-z0-9._-]+)$/.exec(path);
   if (st) return theme.staticFile(name, st[1], String(v.site.palette ?? ""));
-  if (path === "/") return page(theme.render(name, "home", theme.homeView(v, release, origin), policy,true,{cards:projectsCards(req)}));
+  if (path === "/") return page(theme.render(name, "home", theme.homeView(v, release, origin), policy));
   const e = v.entries.find((x) => x.page === path);
   if (e?.external_url) return Response.redirect(e.external_url, 302);
   if (e) {
@@ -269,7 +269,7 @@ async function themedPage(req: Request, env: Env, path: string, grant?:()=>Promi
   const arch = /^\/([a-z][a-z0-9-]{0,29})\/(?:tags\/([a-z0-9-]{1,30})\/)?$/.exec(path);
   if (arch) {
     const av = theme.archiveView(v, arch[1], release, origin, arch[2]);
-    if (av) return page(theme.render(name, arch[2] ? "tag" : "archive", av, policy,true,{cards:projectsCards(req)}));
+    if (av) return page(theme.render(name, arch[2] ? "tag" : "archive", av, policy));
   }
   return null;
 }
@@ -1286,13 +1286,13 @@ async function readerPage(req:Request,env:Env,grant:()=>Promise<void>):Promise<R
  const path=new URL(req.url).pathname;
  const themed=await themedPage(req,env,path,grant);if(themed)return themed;
  const view=await contentView(req,env,false,grant),origin=new URL(req.url).origin;
- if(path==='/')return site.home(view,origin,projectsCards(req));
+ if(path==='/')return site.home(view,origin);
  const entry=site.entryPage(view,path,origin);if(entry)return entry;
  return await notFoundPage(req,env,grant);
  }catch(error){if(error instanceof ApiError)return ownerPage("Problem",html`<h1>Something's wrong</h1><p>${error.message}</p>`,{status:error.status});throw error;}
 }
 async function renderPrivateAgent(req:Request,env:Env,grant:()=>Promise<void>):Promise<Response>{
- const path=new URL(req.url).pathname,read=(r:Request)=>{const clean=new Request(r.url,{method:'GET'});return readerPage(projectsCards(r)?markdownRequest(clean):clean,env,grant);};
+ const path=new URL(req.url).pathname,read=(r:Request)=>readerPage(new Request(r.url,{method:'GET'}),env,grant);
  if(path!=='/llms.txt'&&!/\/index\.md$/.test(path)&&representationForPrivate(req.headers.get('Accept'))==='html')return read(req);
  return agentPage(req,read,async()=>{
   const v=await contentView(req,env,false,grant);
@@ -1408,7 +1408,7 @@ async function routeInner(req: Request, env: Env): Promise<Response> {
       const v = await contentView(req,env,true);
       return new Response(sitemap(v, url.origin, themes.isBuiltIn(String(v.site.theme)) || !!(await themes.load(env.DB, String(v.site.theme)))), {headers:SITEMAP_HEADERS});
     }
-    if (path === "/" && m === "GET") return ownerSitePage(env.DB, req, site.home(await contentView(req,env), url.origin,projectsCards(req)));
+    if (path === "/" && m === "GET") return ownerSitePage(env.DB, req, site.home(await contentView(req,env), url.origin));
     // Open to every crawler and agent. Pages that mustn't be indexed (the
     // owner's) say so themselves with noindex, which a crawler can only see
     // if it may fetch them.

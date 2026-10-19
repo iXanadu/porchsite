@@ -135,27 +135,3 @@ export function markdownDocument(html:string,canonical:string,identity=true):{ti
   const content=trim((description&&!inlineText(text(main)).includes(description)?blockText(mdText(description))+'\n\n':'')+render(main)+extra).replace(/[ \t]+\n/g,'\n').replace(/\n{3,}/g,'\n\n');
   return {title,description,markdown:(title?'# '+mdText(title)+'\n\n':'')+(identity?'<'+agentURL(canonical,canonical)+'>\n\n':'')+content+'\n'};
 }
-
-/** Only renderer-owned fragments with token-owned markers reach this call. */
-export function projectRenderedCard(html:string):string {
- const root=parseDocument(html),titles:Node[]=[],summaries:Node[]=[],links:Node[]=[];
- const walk=(n:Node)=>{if(hidden(n))return;if(n.attrs['data-sk-projection']==='title')titles.push(n);if(n.attrs['data-sk-projection']==='summary')summaries.push(n);if(n.tag==='a'&&n.attrs.href)links.push(n);n.children.forEach(walk);};walk(root);
- if(titles.length!==1||summaries.length>1)return html;
- const title=titles[0],summary=summaries[0],contains=(n:Node,target:Node):boolean=>n===target||n.children.some(c=>contains(c,target));
- const titleLink=links.find(n=>contains(n,title)),href=titleLink?.attrs.href??([...new Set(links.map(n=>n.attrs.href))].length===1?links[0]?.attrs.href:undefined);
- const escape=(s:string)=>s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&#34;',"'":'&#39;'}[c]!));
- const serialize=(n:Node,omit=false):string=>{
-  if(hidden(n)||omit&&(n===title||n===summary))return '';
-  if(!n.tag)return escape(n.text);
-  if(n.tag==='img')return `<img src="${escape(n.attrs.src??'')}" alt="${escape(n.attrs.alt??'')}">`;
-  const inner=n.children.map(c=>serialize(c,omit)).join('');
-  if(n.tag==='a'&&n.attrs.href&&n.attrs.href!==href)return `<a href="${escape(n.attrs.href)}">${inner}</a>`;
-  if(['root','a','ul','ol','li'].includes(n.tag))return inner+' ';
-  if(n.tag==='br')return '<br>';
-  const tag=/^h[1-6]$/.test(n.tag)?'span':n.tag;return `<${tag}>${inner}</${tag}>`;
- };
- const label=escape(inlineText(text(title))),lead=href?`<a href="${escape(href)}">${label}</a>`:label;
- const description=summary?': '+escape(inlineText(text(summary))):'';
- const item=`<li>${lead}${description}<div>${serialize(root,true)}</div></li>`;
- return root.children.filter(n=>n.tag||inlineText(n.text)).every(n=>n.tag==='li')?item:`<ul>${item}</ul>`;
-}

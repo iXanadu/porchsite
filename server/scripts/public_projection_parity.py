@@ -23,7 +23,7 @@ for name,t in built_in().items():
     def page(path,kind,view,e=None):
         article={'entryId':e['id'],'origin':origin} if e else None
         html=render(t,kind,view,projection={'article':article})
-        mdhtml=render(t,kind,view,projection={'cards':True})
+        mdhtml=render(t,kind,view)
         pages[path]={'html':html.replace('</head>',structured_view_block(v,origin+path,article)+'</head>'),'markdown':markdown_document(mdhtml,origin+path)['markdown']}
     page('/','home',home_view(v,'fixed',origin))
     for e in v.entries:
@@ -39,9 +39,9 @@ for name,t in built_in().items():
     fallback={}
     def plain(path,response,md):
         fallback[path]={'html':response.body.decode().replace('</head>',structured_view_block(v,origin+path,article_projection(response))+'</head>'),'markdown':markdown_document(md.body.decode(),origin+path)['markdown']}
-    plain('/',home(v,origin),home(v,origin,True))
+    plain('/',home(v,origin),home(v,origin))
     for e in v.entries:
         if not e.get('external_url'): plain(e['page'],entry_page(v,e['page'],origin,origin),entry_page(v,e['page'],origin,origin))
-    plain('/archive/',all_archive_page(v,{'sort':'date','stream':'','tag':''},origin),all_archive_page(v,{'sort':'date','stream':'','tag':''},origin,True,True))
+    plain('/archive/',all_archive_page(v,{'sort':'date','stream':'','tag':''},origin),all_archive_page(v,{'sort':'date','stream':'','tag':''},origin,True))
     out[name]={'pages':pages,'fallback':fallback}
 print(json.dumps(out,ensure_ascii=False,separators=(',',':')),end='')
