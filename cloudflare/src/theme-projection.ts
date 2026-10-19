@@ -15,7 +15,6 @@ export function reviewedProjection(t:Theme):boolean {
 }
 type Data=Record<string,any>;
 type Token=any[];
-const cache=new Mustache.Writer();
 function owner(context:Mustache.Context,name:string):{object:Data;key:string}|undefined {
  const path=name.split('.');
  for(let c:Mustache.Context|undefined=context;c;c=c.parent){
@@ -33,14 +32,15 @@ function role(value:unknown):'card'|'entry'|undefined {
 export class ProjectionWriter extends Mustache.Writer {
  readonly article:Partial<ArticleProjection>={};
  private active=new Set<object>();
- private frames:{source:string;context:Mustache.Context;body:boolean}[]=[];
- constructor(private target:Data|undefined,private cards:boolean,cacheable=true){super();if(cacheable)(this as any).templateCache=(cache as any).templateCache;}
+ private frames:{source:string;body:boolean}[]=[];
+ // Share startup's parsed templates, never request-specific provenance.
+ constructor(private target:Data|undefined,private cards:boolean,cacheable=true){super();if(cacheable)(this as any).templateCache=Mustache.templateCache;}
  renderTokens(tokens:Token[],context:Mustache.Context,partials:any,originalTemplate:string,config?:any):string {
-  const value=context.view,kind=role(value),capture=this.cards&&kind&&value!==this.target&&!this.active.has(value);
+  const value=context.view,capture=this.cards&&role(value)&&value!==this.target&&!this.active.has(value);
   if(capture)this.active.add(value);
-  const frame={source:originalTemplate??'',context,body:false};this.frames.push(frame);
+  const frame={source:originalTemplate??'',body:false};this.frames.push(frame);
   try{
-   let result='';for(const token of tokens){if(token[0]==='&'&&token[1].split('.').at(-1)==='body_html')frame.body=true;result+=super.renderTokens([token],context,partials,originalTemplate,config);}
+   let result=super.renderTokens(tokens,context,partials,originalTemplate,config);
    if(capture&&!frame.body)result=projectRenderedCard(result);
    return result;
   }finally{
@@ -48,9 +48,16 @@ export class ProjectionWriter extends Mustache.Writer {
    if(capture)this.active.delete(value);
   }
  }
+ unescapedValue(token:Token,context:Mustache.Context):string {
+  if(this.cards&&token[1].split('.').at(-1)==='body_html'&&this.frames.length)this.frames[this.frames.length-1].body=true;
+  return super.unescapedValue(token,context);
+ }
  escapedValue(token:Token,context:Mustache.Context,config?:any):string {
   const value=super.escapedValue(token,context,config),frame=this.frames[this.frames.length-1];
   if(!frame||value===undefined)return value;
+  // Only consumed fields that can supply provenance need a second context lookup.
+  const key=token[1].slice(token[1].lastIndexOf('.')+1);
+  if(!((this.target&&['summary','date_long','date','cover_src'].includes(key))||(this.cards&&['name','description','title','summary'].includes(key))))return value;
   const source=owner(context,token[1]);if(!source)return value;
   const visible=textSlot(frame.source,token[2]);
   if(source.object===this.target){

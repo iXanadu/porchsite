@@ -3,7 +3,6 @@ import re
 from server.spec import mustache
 from server.spec.jsutil import string
 from .agent_markdown import project_rendered_card
-_cache={}
 
 
 def reviewed_projection(theme):
@@ -34,10 +33,10 @@ def role(value):
 
 
 class ProjectionWriter(mustache.Writer):
-    def __init__(self,escape,target=None,cards=False,cacheable=True):
+    def __init__(self,escape,target=None,cards=False,cacheable=True,template_cache=None):
         super().__init__(escape)
-        if cacheable:
-            self._cache=_cache
+        if cacheable and template_cache is not None:
+            self._cache=template_cache
         self.target=target
         self.cards=cards
         self.article={}
@@ -54,14 +53,31 @@ class ProjectionWriter(mustache.Writer):
         try:
             out=[]
             for token in tokens:
-                if token[0]=='&' and token[1].split('.')[-1]=='body_html':
+                if self.cards and token[0]=='&' and token[1].split('.')[-1]=='body_html':
                     frame['body']=True
-                if token[0]!='name':
-                    out.append(super()._tokens([token],context,partials,original))
+                # Keep a single dispatch loop, including recursive sections/partials.
+                symbol=token[0]
+                if symbol!='name':
+                    piece=None
+                    if symbol=='#':
+                        piece=self._section(token,context,partials,original)
+                    elif symbol=='^':
+                        piece=self._inverted(token,context,partials,original)
+                    elif symbol=='>':
+                        piece=self._partial(token,context,partials)
+                    elif symbol=='&':
+                        raw=context.lookup(token[1])
+                        piece=None if raw is None else string(raw)
+                    elif symbol=='text':
+                        piece=token[1]
+                    if piece is not None:
+                        out.append(piece)
                     continue
                 raw=context.lookup(token[1])
                 rendered='' if raw is None else self.escape(string(raw))
-                source=owner(context,token[1])
+                key=token[1].rsplit('.',1)[-1]
+                eligible=(self.target is not None and key in ('summary','date_long','date','cover_src')) or (self.cards and key in ('name','description','title','summary'))
+                source=owner(context,token[1]) if eligible else None
                 if source:
                     obj,key=source
                     prefix=original[:token[2]]

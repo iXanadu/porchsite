@@ -1,4 +1,5 @@
 import {it,expect} from 'vitest';
+import Mustache from 'mustache';
 import {THEMES} from '../src/themes.gen';
 import {sampleView} from '../src/themecheck';
 import {render,homeView,entryView} from '../src/theme';
@@ -88,4 +89,22 @@ it('af_jsonld_visible_fields fallback footer is not article author evidence',asy
  expect(ld['@type']).toBe('BlogPosting');expect(ld.headline).toBe(e.title);
  expect(ld).not.toHaveProperty('author');expect(ld).not.toHaveProperty('dateModified');
  expect(ld.datePublished).toBe(e.date);
+});
+
+it('article projection reuses parsed templates and keeps uncached renders isolated',()=>{
+ const t=THEMES['services-page'],v=sampleView(t,sample11,now),e=v.entries.find(e=>!e.external_url)!;
+ const view=entryView(v,e,'fixed',origin),expected=render(t,'entry',view),parse=Mustache.Writer.prototype.parse;
+ let misses=0;
+ Mustache.Writer.prototype.parse=function(template,tags){
+  const key=template+':'+(tags||Mustache.tags).join(':');
+  if((this as any).templateCache?.get(key)===undefined)misses++;
+  return parse.call(this,template,tags);
+ };
+ try{
+  const warm={entryId:e.id,origin},isolated={entryId:e.id,origin};
+  expect(render(t,'entry',view,undefined,true,{article:warm})).toBe(expected);
+  expect(misses).toBe(0);
+  expect(render(t,'entry',view,undefined,false,{article:isolated})).toBe(expected);
+  expect(misses).toBeGreaterThan(0);expect(isolated).toEqual(warm);
+ }finally{Mustache.Writer.prototype.parse=parse;}
 });

@@ -35,7 +35,7 @@ def render(t: Theme, page: str, view: dict[str, Any], policy=None,cacheable=True
         view = heading_bodies(
             view, manifest.get("heading_ids") is True, manifest.get("body_h1_as_h2") is True
         )
-    writer=ProjectionWriter(escape,view.get('entry') if projection and projection.get('article') is not None else None,bool(projection and projection.get('cards')),cacheable) if projection and (projection.get('cards') or projection.get('article') is not None) and reviewed_projection(t) else None
+    writer=ProjectionWriter(escape,view.get('entry') if projection and projection.get('article') is not None else None,bool(projection and projection.get('cards')),cacheable,_writer._cache) if projection and (projection.get('cards') or projection.get('article') is not None) and reviewed_projection(t) else None
     rendered=(writer or (_writer if cacheable else mustache.Writer(escape))).render(t["pages"][page],view,t.get("partials") or {})
     if writer is not None and projection.get('article') is not None:
         projection['article'].update(writer.article)

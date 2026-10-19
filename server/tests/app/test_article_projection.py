@@ -108,3 +108,24 @@ def test_af_jsonld_visible_fields_fallback_footer_is_not_article_author_evidence
     assert ld['@type']=='BlogPosting' and ld['headline']==e['title']
     assert 'author' not in ld and 'dateModified' not in ld
     assert ld['datePublished']==e['date']
+
+
+def test_article_projection_reuses_parsed_templates_and_isolates_uncached_render(monkeypatch):
+    from server.spec import mustache
+    t=built_in()['services-page']
+    v=sample_view(t,json.loads((ROOT/'themes/services-page/sample.json').read_text()),NOW)
+    e=next(e for e in v.entries if not e.get('external_url'))
+    view=entry_view(v,e,'fixed',ORIGIN)
+    expected=render(t,'entry',view)
+    parse=mustache.parse
+    misses=[]
+    def counted(template,*args):
+        misses.append(template)
+        return parse(template,*args)
+    monkeypatch.setattr(mustache,'parse',counted)
+    warm={'entryId':e['id'],'origin':ORIGIN}
+    isolated={'entryId':e['id'],'origin':ORIGIN}
+    assert render(t,'entry',view,projection={'article':warm})==expected
+    assert not misses
+    assert render(t,'entry',view,cacheable=False,projection={'article':isolated})==expected
+    assert misses and warm==isolated
