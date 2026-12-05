@@ -243,6 +243,11 @@ crawl, agents.json, ai.txt. No demonstrated consumers for small sites.
   run on this engine drifts out of date against the records it shows.
   Find what is stale and why (a manual export, a stopped sync, a cache),
   and make it stay current.
+- **SEC-1** OPEN (found 2026-12-05): `npm audit` in cloudflare/ reports
+  19 advisories (1 critical, 10 high), including runtime packages the
+  Worker ships (@modelcontextprotocol/sdk, zod, hono). Triage which reach
+  the deployed Worker, upgrade those with every gate passing, and note
+  dev-only ones.
 - **OPS-1** OPEN (found 2026-11-07): nothing retires worktrees. Every
   review, test and baseline run made its own (`porchsite-<item>-<role>`,
   about 640 MB each with node_modules and build output). 434 had piled up
