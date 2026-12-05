@@ -217,21 +217,32 @@ crawl, agents.json, ai.txt. No demonstrated consumers for small sites.
   diaries don't crowd the home page.
 
 ## DEGRADING
-- **OPS-2** OPEN (found 2026-11-30): a server-edition install whose
-  database gains a hot standby keeps connecting to the old primary only.
-  No code change: asyncpg >= 0.30 (our floor) takes a multi-host DSN,
-  `postgresql://USER@primary:5432,standby:5432/DB?target_session_attrs=read-write`.
-  Left: set it in that install's environment and restart (a production
-  change, owner's go); add the multi-host form to the server edition's
-  install notes.
-- **CF-30** OPEN (found 2026-12-04): on a free-plan Worker with about 60
-  approved entries, the site MCP tools `search` and `pages_list` fail with
-  Cloudflare error 1102 (CPU limit); `page_get` works. Suspect both load or
-  render every entry per call. Fix: search a plain-text index kept at
-  approve time; page `pages_list` in the database over metadata only;
-  check why archive entries appear under two parent sections; test both
-  tools at 100+ entries under a 10 ms CPU budget. Server edition: same
-  shape in `published_read.py`, port with it.
+- **OPS-2** OPEN (found 2026-11-30): server-edition installs with a hot
+  standby need the multi-host DSN form,
+  `postgresql://USER@primary:5432,standby:5432/DB?target_session_attrs=read-write`
+  (asyncpg >= 0.30, our floor, supports it). The production install was
+  switched 2026-12-05. Left: document the form in the install notes.
+- **FEED-1** OPEN (found 2026-12-05): no site-wide feed. `/feed.xml` is a
+  404 and only per-stream feeds exist, so a reader given the home page
+  subscribes to whichever stream is listed first. Add an all-streams
+  `/feed.xml`, listed first in the page's feed links. Both editions.
+- **FEED-2** OPEN (found 2026-12-05): feed entries are never updated.
+  `<updated>` is the entry's date at 12:00Z, so an edit never reaches
+  readers, and `<id>` is the entry's URL, so a changed slug or external
+  link shows up as a duplicate. Fix: take times from approvals, add
+  `<published>`, and give new entries an id that never changes while
+  keeping today's ids for existing entries. Both editions.
+- **FEED-3** OPEN (found 2026-12-05): feeds carry only the summary, no
+  `<content>`. Full text, per stream, is the owner's call. Both editions.
+- **FEED-4** OPEN (found 2026-12-05, unverified): the feed's XML escaping
+  does not remove characters XML forbids (C0 controls), and no input check
+  was found that rejects them. One such character in a title or summary
+  would make the whole feed unreadable. Prove it with a test first, then
+  strip them in both editions.
+- **FLEET-1** OPEN (found 2026-11-30, owner): an operator's status site
+  run on this engine drifts out of date against the records it shows.
+  Find what is stale and why (a manual export, a stopped sync, a cache),
+  and make it stay current.
 - **OPS-1** OPEN (found 2026-11-07): nothing retires worktrees. Every
   review, test and baseline run made its own (`porchsite-<item>-<role>`,
   about 640 MB each with node_modules and build output). 434 had piled up
