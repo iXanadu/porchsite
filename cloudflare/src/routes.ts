@@ -240,7 +240,12 @@ async function themedPage(req: Request, env: Env, path: string, grant?:()=>Promi
     const stream = atom?.[1] ?? null;
     const enabled = theme.feedContentStreams(v, stream);
     const look = enabled.size ? await themes.load(env.DB, String(v.site.theme)) : null;
-    return theme.feed(v, stream, origin, look, enabled);
+    const response = theme.feed(v, stream, origin, look, enabled);
+    if (!response) {
+      const state = readStates.get(env);
+      if (state) state.view = undefined;
+    }
+    return response;
   }
   if ((path === "/archive/" || path === "/archive") && v.site.archive?.enabled) {
     const filters = archiveFilter(new URL(req.url).searchParams);

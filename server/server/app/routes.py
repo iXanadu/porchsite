@@ -421,7 +421,10 @@ async def themed_page(req: Request, cx: Context, path: str, grant=None) -> Respo
         stream = atom.group(1) if atom else None
         enabled = feed_content_streams(v, stream)
         look = await themes.load(cx.db, str(v.site["theme"])) if enabled else None
-        return _file(feed(v, stream, origin, look, enabled))
+        response = _file(feed(v, stream, origin, look, enabled))
+        if response is None and (state := getattr(cx, "_read", None)) is not None:
+            state.pop("view", None)
+        return response
     if path in ("/archive/", "/archive") and v.site.get("archive", {}).get("enabled"):
         try:
             filters = archive_filter(req.query_params.multi_items())
