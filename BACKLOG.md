@@ -132,6 +132,10 @@ Prefixes: `CF-` Cloudflare edition, `SV-` server edition, `TH-` themes,
    upgrade check can still flake until they age out of the window).
 
 ## BLOCKING
+- **TEST-3** IN-PROGRESS (found 2026-12-05): five tests (three Cloudflare,
+  two server) use fixture dates that have now passed, so both suites fail
+  on main and no release can build. Tests-only fix in progress.
+
 - **RA-12** IN-PROGRESS (found 2026-10-19): the Grok Bot template's skills
   were stuck at 2026.10.13-7bde887. Since 2026.10.20-2e7a1a8 every release
   pins and publishes them, porchsite.dev/skills* is served by the
@@ -254,8 +258,9 @@ crawl, agents.json, ai.txt. No demonstrated consumers for small sites.
   @modelcontextprotocol/server 2.0.0 (pinned exactly by agents 0.24.0)
   with two advisories, fixed in 2.3.0. Getting there means agents 0.35, a
   breaking change on the sign-in and MCP transport path. Threat model,
-  then upgrade, both with security review. Reach before sign-in is checked
-  under SEC-1.
+  then upgrade, both with security review. Both advisories are reachable only after sign-in
+  (checked 2026-12-05). Also: an application-side request byte cap is
+  possible on 2.0.0 and is not set today.
 - **OPS-1** OPEN (found 2026-11-07): nothing retires worktrees. Every
   review, test and baseline run made its own (`porchsite-<item>-<role>`,
   about 640 MB each with node_modules and build output). 434 had piled up
