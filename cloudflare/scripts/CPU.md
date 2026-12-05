@@ -44,6 +44,27 @@ in `results.json`; a tool name selects all its variants. `--modes cold` or
 `--modes warm` selects one mode. `--repeats 1` is useful for a fixture smoke
 run, but gives no range of observed variability.
 
+To measure the published metadata tools, run each size separately. The
+fixture expands the same look's sample to exactly 150 or 500 approved local
+entries. Warm profiles group requests so that short calls are sampled more
+reliably. A fresh profile measures one request on a fresh Worker.
+
+```sh
+profile_dir=$(mktemp -d)
+for size in 150 500; do
+  node cloudflare/scripts/cpu-profile.mjs --looks personal-homepage \
+    --entries "$size" --cases pages_list,search --repeats 9 --modes warm \
+    --warmup-requests 10 --requests-per-profile 15 --output "$profile_dir/warm-$size"
+  node cloudflare/scripts/cpu-profile.mjs --looks personal-homepage \
+    --entries "$size" --cases pages_list,search --repeats 9 --modes cold \
+    --output "$profile_dir/fresh-$size"
+done
+```
+
+Compare the per-request warm medians in `table.md`. For each tool both sizes
+must be at or below 10 ms, and the 500-entry median must be within 2 ms of
+the 150-entry median. Report fresh medians separately.
+
 To yield the shared lock, send the harness process `SIGUSR2`. It finishes
 the current observation, writes an explicitly incomplete table and exits
 75 after shutting down Wrangler. Resume with the same arguments and
