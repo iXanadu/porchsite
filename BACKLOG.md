@@ -62,13 +62,11 @@ Prefixes: `CF-` Cloudflare edition, `SV-` server edition, `TH-` themes,
    render path (about 428 rows) and the facts reads; with prepared copies
    on, admission (AF-7T-C3, drafted) is the next cut. Until then, prepared
    copies are a small-site setting.
-   PERF-9b OPEN (Hand, porchsite.dev, f343361, 2026-10-18): the first
-   hosted run read 116 rows on a plain GET and 85 on a 304, but after a
-   rollback to 1edfb4a and back it read 554 and 142, steady. With prepared
-   copies on (as there), the design keeps plain GETs on the full check, so
-   554 is expected and the 116 is unexplained; copies carry no counter
-   stamp. Pages stay correct. Find what the first run measured, and whether
-   copies-on 304s get the full saving.
+   With prepared copies on, a plain GET served from a stored copy still
+   reads the full facts proof (about 542 rows locally, 554 hosted on
+   porchsite.dev) and a 304 about 140; only copies-off pages and 304s use
+   the counter. That proof is the next copies-on cut. The first hosted
+   f343361 run read less (116 plain, 85 on 304s) and was not reproduced.
 
 
 7. **RA-9L** OPEN (Hand, 2026-10-18): every Worker upload resets
@@ -82,45 +80,64 @@ Prefixes: `CF-` Cloudflare edition, `SV-` server edition, `TH-` themes,
    Hand's hosted A/B found no /collect regression to fix (a55686c mean
    7.7 ms vs 3f0141a 8.3). Branch kept for reference; not shipped.
 
-11. **AF-9** IN-PROGRESS (owner, 2026-10-18, visiting-assistant test): every page's
+11. **AF-9** OPEN (owner, 2026-10-18, visiting-assistant test): every page's
    JSON-LD is WebPage or CollectionPage (cloudflare/src/structured-data.ts).
    Entries should be Article or BlogPosting with headline, author,
-   datePublished, dateModified and image only when displayed, both editions.
-   Paired renderer projection and current-suite coverage pass; all looks
-   agree, including private and owner representations. Database row costs
-   are unchanged against the published visit-stats counter release. The
-   fallback's footer name no longer supplies an article author. The combined
-   article/card candidates remain held by their two retained CPU cohorts.
-   This candidate contains article metadata only, with shared parsed templates;
-   card projection is deferred. The retained row record is stale for this
-   split. Fresh suites, row costs, parity and all four
-   declared CPU classes must pass before upgrade and independent acceptance.
-12. **AF-10** IN-PROGRESS (owner, 2026-10-18, same test): in a list page's Markdown
+   datePublished, dateModified and image, both editions.
+   IN-PROGRESS: spec e95829c (visible fields only, invariant 23). The
+   first build cost entry pages +8.2 ms (a separate template parse cache);
+   4c1f190 shares the warmed cache and entry pages now measure +0.25 ms
+   (no HOLD). Ships alone as an AF-9-only candidate (cards off) once all
+   four CPU classes pass.
+12. **AF-10** OPEN (owner, 2026-10-18, same test): in a list page's Markdown
    copy (index.md), cards run together as long link labels. Each card
-   should be its own list item: `- [Title](url): summary`. Deferred from the
-   article-only candidate after a CPU HOLD. Attribute token traversal and
-   repeated fragment parsing; design one page-level card conversion pass.
+   should be its own list item: `- [Title](url): summary`.
+   HELD 2026-10-19: card projection costs home +2.9 ms (CI above zero)
+   and Markdown +8.1 ms, about 800 extra template dispatches per home
+   page. Redesign so the card work runs once per page, then measure.
 
 13. **PERF-12** OPEN (Hand, hosted on porchsite.dev, a55686c, 2026-10-18):
    cold page GET CPU averages 10.2-10.4 ms (p50 8-8.5), at the free
    plan's 10 ms limit; plain 7.5, 304 7.2. Attribute cold CPU by phase and
    cut the largest cost.
+   The plain-inline Markdown shortcut (spec c9db60e, candidate 4502712) was
+   measured and HELD 2026-10-19: public cold pages +0.6 ms (copies off) and
+   +1.6 ms (copies on, first view), both intervals spanning zero; only a
+   200-entry syntax-heavy first view gained (-9 ms). It was a guess, not
+   attributed; profile cold GET by phase first (PERF-13's method).
 
 15. **PERF-13** OPEN (Hand, hosted on porchsite.dev, f343361, 2026-10-18):
    the visit-stats beacon (/collect) averages about 10.6-12 ms of CPU, with
    about half its requests over the free plan's 10 ms limit (no errors
    seen yet). A request past the limit can be stopped, which loses that
    view's stats; pages are a separate request. AN-2 adds up to about 1 ms
-   locally; the owner chose to ship it with a hosted check (roll back to
-   f343361 if /collect is more than 0.5 ms slower across an interleaved
-   pair, or on any CPU-limit 1102). Attribute /collect CPU by phase and
-   cut it.
+   locally. Hosted check on 534c7e2 (2026-10-19): rule not triggered
+   (pairs +0.09 and +1.67 ms), so it stays. Attribute /collect CPU by
+   phase and cut it.
+
+16. **AN-3** OPEN (Hand, hosted on porchsite.dev, 534c7e2, 2026-10-19):
+   each recorded view reads rows that grow with that visitor's own views
+   that day (about 213 rows and 13 ms of CPU near the 200th), so one
+   visitor's day costs on the order of 20,000 reads. Capped views are
+   cheap (about 8-9 reads, no writes). The local row fixtures only cover
+   visitors with a few views. Find the per-visitor scan on the recorded
+   path, make it read a bounded number of rows, and add a many-views cell
+   to the row gate. A counter trigger would end the scan, but older
+   releases check meta.changes === 1 on the pageview insert, so it needs
+   two releases: first accept changes >= 1 and drop the recount, then add
+   the trigger once that release is the rollback target.
 
 14. **TEST-1** OPEN (fixed in the current test 2026-10-18, 291a7b9; the
    archived a55686c and earlier copies still compare timing fields, so the
    upgrade check can still flake until they age out of the window).
 
 ## BLOCKING
+- **RA-12** IN-PROGRESS (found 2026-10-19): the Grok Bot template's skills
+  were stuck at 2026.10.13-7bde887. Since 2026.10.20-2e7a1a8 every release
+  pins and publishes them, porchsite.dev/skills* is served by the
+  downloads Worker, and the skills publish check passes in full. Left:
+  retire the old hand-deployed skills Worker (kept as the rollback,
+  route-less) on or after 2026-10-21.
 
 ## STAGE 4 (2026-10-15, after S3-6/S3-7): what a real listing site needs
 Found building a single-property listing site on the live release.
@@ -200,6 +217,51 @@ crawl, agents.json, ai.txt. No demonstrated consumers for small sites.
   diaries don't crowd the home page.
 
 ## DEGRADING
+- **OPS-2** OPEN (found 2026-11-30): server-edition installs with a hot
+  standby need the multi-host DSN form,
+  `postgresql://USER@primary:5432,standby:5432/DB?target_session_attrs=read-write`
+  (asyncpg >= 0.30, our floor, supports it). The production install was
+  switched 2026-12-05. Left: document the form in the install notes.
+- **FEED-1** OPEN (found 2026-12-05): no site-wide feed. `/feed.xml` is a
+  404 and only per-stream feeds exist, so a reader given the home page
+  subscribes to whichever stream is listed first. Add an all-streams
+  `/feed.xml`, listed first in the page's feed links. Both editions.
+- **FEED-2** OPEN (found 2026-12-05): feed entries are never updated.
+  `<updated>` is the entry's date at 12:00Z, so an edit never reaches
+  readers, and `<id>` is the entry's URL, so a changed slug or external
+  link shows up as a duplicate. Fix: take times from approvals, add
+  `<published>`, and give new entries an id that never changes while
+  keeping today's ids for existing entries. Both editions.
+- **FEED-3** OPEN (found 2026-12-05): feeds carry only the summary, no
+  `<content>`. Full text, per stream, is the owner's call. Both editions.
+- **FEED-4** OPEN (found 2026-12-05, unverified): the feed's XML escaping
+  does not remove characters XML forbids (C0 controls), and no input check
+  was found that rejects them. One such character in a title or summary
+  would make the whole feed unreadable. Prove it with a test first, then
+  strip them in both editions.
+- **FLEET-1** OPEN (found 2026-11-30, owner): an operator's status site
+  run on this engine drifts out of date against the records it shows.
+  Find what is stale and why (a manual export, a stopped sync, a cache),
+  and make it stay current.
+- **OPS-1** OPEN (found 2026-11-07): nothing retires worktrees. Every
+  review, test and baseline run made its own (`porchsite-<item>-<role>`,
+  about 640 MB each with node_modules and build output). 434 had piled up
+  (46 GB) before a manual cleanup removed 426. Rule, at each sprint close
+  and before each release: the PM removes every worktree that is clean,
+  or holds only untracked build output, and whose HEAD is on origin/main
+  or on a branch (`git worktree remove`, then `git worktree prune`). A
+  detached HEAD that no branch contains gets a local
+  `refs/archive/wt/<name>` ref first. Keep anything with uncommitted
+  edits, and name it in the sprint report. Reviewers use one worktree per
+  seat, reset to each SHA under review, not one per SHA. Pre-deploy
+  database dumps (`<site>.<UTC>.sql`) stay for 30 days after the next
+  good release, then go. Done when the rule is in the PM close steps and
+  a sprint closes with no stale worktrees left.
+- **TEST-2** OPEN (found 2026-10-20): the release build runs vitest
+  directly, so the node checks in `npm test` (beacon, heading, recovery,
+  alerts page, theme version, skills) are not release gates. The skills
+  build itself still runs and refuses on bad input. Fix: run `npm test`
+  (or those checks) in downloads.sh.
 - **DEP-2** OPEN: moving the agents package to its current major version
   changes the MCP runtime the Worker ships (it pulls a newer MCP server).
   Needs its own spec, security review and an MCP parity check; keep it
