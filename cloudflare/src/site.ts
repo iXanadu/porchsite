@@ -1,6 +1,7 @@
 import { siteFeedLink, streamItems } from "./theme";
 import { archiveMain, type ArchiveFilter } from "./archive";
 import { sourceData } from "./embed-storage";
+import { includeFeedSettings } from "./stream-settings";
 /**
  * The public site, rendered from `live` only: nothing a visitor sees has
  * skipped the owner's approval. This built-in look is the first template;
@@ -77,7 +78,7 @@ export function view(site: Data, rows: { id: string; kind: string; slug: string 
 }
 
 /** Only the anonymous request's already-approved facts, never an authority grant. */
-export type ApprovedView={siteVersion:number;rawSite:Data;site:Data;siteRows:unknown[];shares:{id:string;version:number;name:string}[]};
+export type ApprovedView={siteVersion:number;rawSite:Data;site:Data;siteRows:[string,string,any[]][];shares:{id:string;version:number;name:string}[]};
 const canonicalData=(value:any):any=>Array.isArray(value)?value.map(canonicalData):value&&typeof value==='object'?Object.fromEntries(Object.keys(value).sort().map(k=>[k,canonicalData(value[k])])):value;
 export async function liveView(db: D1Database, discovery: boolean | "feed" = false, approved?:ApprovedView): Promise<SiteView> {
   return proposedView(db, [], undefined, discovery, approved);
@@ -122,7 +123,14 @@ export async function proposedView(db: D1Database, changes: { id: string; versio
   if (shown) shown.data = { ...shown.data, status: "ready" };
   const siteRow = rows.get(SITE_ID);
   const reuse=!changes.length&&!ready&&siteRow&&approved?.site&&approved.siteRows&&Array.isArray(approved.shares)&&approved.siteVersion===siteRow.version&&JSON.stringify(canonicalData(approved.rawSite))===JSON.stringify(canonicalData(siteRow.data))?approved:undefined;
-  const site = validate("site", reuse ? reuse.site : siteRow ? await sourceData(db, SITE_ID, siteRow.version, siteRow.data, !changes.some(c => c.id === SITE_ID)) : {});
+  let siteData = reuse ? reuse.site : siteRow
+    ? await sourceData(db, SITE_ID, siteRow.version, siteRow.data, !changes.some(c => c.id === SITE_ID), includeFeed || changes.length > 0)
+    : {};
+  if (includeFeed && reuse) {
+    const setting = reuse.siteRows.find(([kind, key]) => kind === "field" && key === "feed_full_content")?.[2];
+    if (setting?.[1]) siteData = includeFeedSettings(siteData, setting[0]);
+  }
+  const site = validate("site", siteData);
   const v = view(site, [...rows.values()].filter((r) => r.kind !== "site"));
   const visible = new Set([SITE_ID, ...v.entries.map(e=>e.id), ...v.cards.map(c=>c.id), ...v.notes.map(n=>n.id)]);
   const visibleRows = [...rows].filter(([id])=>visible.has(id));

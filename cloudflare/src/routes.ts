@@ -227,7 +227,7 @@ function themedHtml(body: string, status = 200, sources?: unknown, origin = ""):
 
 /** Public pages through the site's theme, or null for the built-in look. */
 async function themedPage(req: Request, env: Env, path: string, grant?:()=>Promise<void>): Promise<Response | null> {
-  const atom = /^\/([a-z][a-z0-9-]{0,29})\/feed\.xml$/.exec(path);
+  const atom = path.endsWith("/feed.xml") ? /^\/([a-z][a-z0-9-]{0,29})\/feed\.xml$/.exec(path) : null;
   const isFeed = path === "/feed.xml" || !!atom;
   const isPublic =
     isFeed || path === "/" || path === "/archive" ||

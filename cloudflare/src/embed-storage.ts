@@ -1,4 +1,4 @@
-import { includeFeedSettings, streamData, streamProjection, schema as streamSchema } from "./stream-settings";
+import { streamData, streamProjection, schema as streamSchema } from "./stream-settings";
 /** Versioned site extension. Legacy item JSON stays readable on rollback. */
 import { brokerData, privateData, trainingData } from "./site-fields";
 import { embedSources } from "./embed-url";
@@ -11,15 +11,15 @@ export function storedData(kind: string, data: Data): Data {
   return streamProjection(legacy);
 }
 
-export async function sourceData(db: D1Database, id: string, version: number, data: Data, live = false): Promise<Data> {
+export async function sourceData(db: D1Database, id: string, version: number, data: Data, live = false, includeFeed = true): Promise<Data> {
   if (id !== "site") return data;
   let row: { sources: string; approved: number } | null;
   try { row = await db.prepare("SELECT sources, approved FROM site_embed_sources WHERE version = ?").bind(version).first<{ sources: string; approved: number }>(); }
   catch (error) {
     if (!String(error).includes("no such table: site_embed_sources")) throw error;
-    return { ...data, embed_sources: [], broker: await brokerData(db, version, live), private: await privateData(db, version, live), ai_training_disabled: await trainingData(db, version, live), ...await streamData(db,version,live) };
+    return { ...data, embed_sources: [], broker: await brokerData(db, version, live), private: await privateData(db, version, live), ai_training_disabled: await trainingData(db, version, live), ...await streamData(db, version, live, includeFeed) };
   }
-  return { ...data, ...await streamData(db,version,live), broker: await brokerData(db, version, live), private: await privateData(db, version, live), ai_training_disabled: await trainingData(db, version, live), embed_sources: row ? (live && !row.approved ? [] : JSON.parse(row.sources)) : data.embed_sources ?? [] };
+  return { ...data, ...await streamData(db, version, live, includeFeed), broker: await brokerData(db, version, live), private: await privateData(db, version, live), ai_training_disabled: await trainingData(db, version, live), embed_sources: row ? (live && !row.approved ? [] : JSON.parse(row.sources)) : data.embed_sources ?? [] };
 }
 
 export function sourceWrite(db: D1Database, version: number, data: Data): D1PreparedStatement {
@@ -64,5 +64,5 @@ export function approvedSourceData(data:Data,rows:[string,string,any[]][]):Data 
  if(extension?.[1])try{settings=streamSchema.parse(extension[0]);}catch{throw new ApiError(422,'invalid','Stored stream settings do not validate.');}
  const field=(name:string,fallback:unknown)=>{const value=at('field',name);return value?.[1]?value[0]:fallback;};
  const sources=at('embed');
- return {...includeFeedSettings({...data,...settings},field('feed_full_content',undefined) as string[] | undefined),broker:field('broker',''),private:field('private',false)===true&&!!at('private'),ai_training_disabled:field('ai_training_disabled',false)===true&&!!at('training'),embed_sources:sources?(sources[1]?sources[0]:[]):data.embed_sources??[]};
+ return {...data,...settings,broker:field('broker',''),private:field('private',false)===true&&!!at('private'),ai_training_disabled:field('ai_training_disabled',false)===true&&!!at('training'),embed_sources:sources?(sources[1]?sources[0]:[]):data.embed_sources??[]};
 }

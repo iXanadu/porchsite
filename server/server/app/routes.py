@@ -410,7 +410,7 @@ _ARCH = re.compile(r"^/([a-z][a-z0-9-]{0,29})/(?:tags/([a-z0-9-]{1,30})/)?\Z")
 
 async def themed_page(req: Request, cx: Context, path: str, grant=None) -> Response | None:
     """Public pages through the site's theme, or None for the built-in look."""
-    atom = _FEED.search(path)
+    atom = _FEED.search(path) if path.endswith("/feed.xml") else None
     is_feed = path == "/feed.xml" or atom is not None
     is_public = is_feed or path in ("/", "/archive") or re.match(r"^/(e|static)/", path) or _PUBLIC.search(path)
     if not is_public:

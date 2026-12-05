@@ -66,13 +66,16 @@ def checked_settings(data):
     return {k: value[k] for k in ("streams", "sections", "archive")}
 
 
-async def stream_data(db, version, live):
-    feed = ("f.value AS streams FROM site_stream_settings s LEFT JOIN site_fields f"
-            " ON f.version = s.version AND f.key = 'feed_full_content' AND f.approved = 1" if live else
-            "f.streams FROM site_stream_settings s LEFT JOIN site_feed_settings f ON f.version = s.version")
+async def stream_data(db, version, live, include_feed):
+    feed = " FROM site_stream_settings s"
+    if include_feed:
+        feed += (" LEFT JOIN site_fields f ON f.version = s.version AND f.key = 'feed_full_content'"
+                 " AND f.approved = 1" if live else
+                 " LEFT JOIN site_feed_settings f ON f.version = s.version")
+    columns = ", f.value AS streams" if include_feed and live else ", f.streams" if include_feed else ""
     try:
         row = await db.fetchrow(
-            f"SELECT s.settings, s.approved, {feed} WHERE s.version = $1", version
+            f"SELECT s.settings, s.approved{columns}{feed} WHERE s.version = $1", version
         )
     except asyncpg.UndefinedTableError:
         return {}
@@ -80,8 +83,8 @@ async def stream_data(db, version, live):
         return {}
     try:
         data = checked_settings(json.loads(row["settings"]))
-        enabled = json.loads(row["streams"]) if row["streams"] else []
-        return include_feed_settings(data, enabled)
+        streams = row.get("streams")
+        return include_feed_settings(data, json.loads(streams)) if streams else data
     except (ValueError, TypeError, ValidationError):
         raise ApiError(422, "invalid", "Stored stream settings do not validate.") from None
 

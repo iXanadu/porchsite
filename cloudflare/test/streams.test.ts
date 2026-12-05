@@ -236,6 +236,7 @@ it('serves site and stream Atom from approved entries with stable ids, content a
   expect(changes.whatChanged('site', proposal.data, siteItem.data).html).toContain('Full text in feeds');
   expect(await read('/feed.xml')).toBe(initial);
   await publish(['site']);
+  expect((await site.liveView(db)).site.streams[1]).not.toHaveProperty('feed_full_content');
   const optedIn = await read('/feed.xml');
   const full = item(optedIn, 'Public🪴 entry');
   expect(full).toContain('<content type="html"');

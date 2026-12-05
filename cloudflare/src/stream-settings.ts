@@ -21,18 +21,20 @@ export function checkStreamSettings(data: Data): void {
   if (new Set(paths).size !== paths.length) throw new ApiError(422, 'invalid', 'Each stream path must be unique.');
   if (data.archive.enabled && data.streams.some((s: Data) => s.id === 'archive' || (s.path || s.id) === 'archive')) throw new ApiError(422, 'invalid', 'The combined archive needs /archive/; change the conflicting stream id or path first.');
 }
-export async function streamData(db: D1Database, version: number, live: boolean): Promise<Data> {
-  let row: {settings: string; approved: number; streams: string | null} | null;
-  const feed = live ? "f.value AS streams FROM site_stream_settings s LEFT JOIN site_fields f ON f.version = s.version AND f.key = 'feed_full_content' AND f.approved = 1"
-    : "f.streams FROM site_stream_settings s LEFT JOIN site_feed_settings f ON f.version = s.version";
+export async function streamData(db: D1Database, version: number, live: boolean, includeFeed: boolean): Promise<Data> {
+  let row: {settings: string; approved: number; streams?: string | null} | null;
+  const feed = includeFeed ? (live
+    ? ", f.value AS streams FROM site_stream_settings s LEFT JOIN site_fields f ON f.version = s.version AND f.key = 'feed_full_content' AND f.approved = 1"
+    : ", f.streams FROM site_stream_settings s LEFT JOIN site_feed_settings f ON f.version = s.version")
+    : " FROM site_stream_settings s";
   try {
-    row = await db.prepare(`SELECT s.settings, s.approved, ${feed} WHERE s.version = ?`).bind(version).first();
+    row = await db.prepare(`SELECT s.settings, s.approved${feed} WHERE s.version = ?`).bind(version).first();
   }
   catch (e) { if (String(e).includes('no such table: site_stream_settings')) return {}; throw e; }
   if (!row || (live && !row.approved)) return {};
   try {
     const data = schema.parse(JSON.parse(row.settings));
-    return includeFeedSettings(data, row.streams ? JSON.parse(row.streams) : undefined);
+    return row.streams ? includeFeedSettings(data, JSON.parse(row.streams)) : data;
   }
   catch { throw new ApiError(422, 'invalid', 'Stored stream settings do not validate.'); }
 }

@@ -452,6 +452,8 @@ async def test_ar_archive_filter_exact_end(db, http):
 
 
 async def test_atom_site_and_stream_use_approved_entries_with_stable_ids_and_content(db, http):
+    from server.app.site import live_view
+
     source = "https://player.example"
     settings = [{"id": "one", "title": "One"}, {"id": "two", "title": "Two"}]
     site_item = await content.create_item(db, ACTOR, "site", {
@@ -518,6 +520,7 @@ async def test_atom_site_and_stream_use_approved_entries_with_stable_ids_and_con
     assert "Full text in feeds" in changes.what_changed("site", proposal["data"], site_item["data"])
     assert (await http.get("/feed.xml")).content == initial.content
     await publish(db, ["site"])
+    assert "feed_full_content" not in (await live_view(db)).site["streams"][1]
     opted_in = items(await http.get("/feed.xml"))
     full = opted_in["Public🪴 entry"].find("{*}content")
     assert full.attrib["type"] == "html"
@@ -548,7 +551,6 @@ async def test_atom_site_and_stream_use_approved_entries_with_stable_ids_and_con
     assert edited["Legacy absolute"].findtext("{*}id") == ids["Legacy absolute"]
     assert edited["Legacy absolute"].find("{*}link").attrib["href"] == "https://example.org/moved"
     assert (await http.get("/feed.xml", headers={"If-None-Match": tag})).status_code == 200
-    from server.app.site import live_view
     controls = "\x00\x0b\ufffe\uffff\ud800"
     root = ET.fromstring(sitemap(await live_view(db, discovery=True), ORIGIN + controls))
     assert root.findtext("{*}url/{*}loc") == ORIGIN + "/"

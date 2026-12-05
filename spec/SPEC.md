@@ -118,6 +118,8 @@ streams, including streams omitted from the home page. The site feed is
 the first Atom alternate link in public HTML. Any stream alternate links
 follow it. The site feed uses the stream feeds' existing access rules,
 response headers and conditional GET and HEAD behavior.
+Atom requests project feed entry metadata and resolve the approved full
+text setting. Ordinary page rendering adds the discovery link.
 
 An entry's Atom `updated` is its latest approval time. Its `published`
 is fixed at the first visible publication. For a legacy entry already

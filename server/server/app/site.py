@@ -20,6 +20,7 @@ from .content import validate
 from .db import Db, now
 from .embed_storage import source_data
 from .media import LOCAL, size_of
+from .stream_settings import include_feed_settings
 from .theme import render, static_file
 
 Data = dict[str, Any]
@@ -97,7 +98,18 @@ async def proposed_view(
         shown["data"] = {**shown["data"], "status": "ready"}
     site_row = rows.get(SITE_ID)
     reuse = approved if not changes and not ready and site_row and approved and approved.get("site") and approved.get("site_rows") and isinstance(approved.get("shares"), list) and approved.get("site_version") == site_row["version"] and approved.get("raw_site") == site_row["data"] else None
-    site = validate("site", reuse["site"] if reuse else await source_data(db, SITE_ID, site_row["version"], site_row["data"], not any(c["id"] == SITE_ID for c in changes)) if site_row else {})
+    site_data = {}
+    if reuse:
+        site_data = reuse["site"]
+        if include_feed:
+            setting = next((value for kind, key, value in reuse["site_rows"]
+                            if kind == "field" and key == "feed_full_content"), None)
+            if setting and setting[1]:
+                site_data = include_feed_settings(site_data, setting[0])
+    elif site_row:
+        site_data = await source_data(db, SITE_ID, site_row["version"], site_row["data"],
+                                      not any(c["id"] == SITE_ID for c in changes), include_feed or bool(changes))
+    site = validate("site", site_data)
     v = view(site, [r for r in rows.values() if r["kind"] != "site"])
     visible = {SITE_ID, *(e["id"] for e in v.entries), *(c["id"] for c in v.cards), *(n["id"] for n in v.notes)}
     visible_rows = {identifier: row for identifier, row in rows.items() if identifier in visible}
