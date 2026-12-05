@@ -39,9 +39,13 @@ it('ST-1 bounds 64 streams and retains logical settings through approval/history
  for(const row of rows){const data=JSON.parse(row.data);expect(data.streams.length).toBeLessThanOrEqual(8);expect(data.sections.length).toBeLessThanOrEqual(12);expect(data).not.toHaveProperty('archive');expect(data.streams.every((s:any)=>!('sort' in s))).toBe(true);}
 });
 it('ST-1 unseen old approval and edits never inherit the extension; stale writes leave it unchanged',async()=>{
- await content.createItem(db,actor,'site',{streams:streams(),archive:{enabled:true}},undefined);
+ const configured = streams();
+ await content.createItem(db,actor,'site',{streams:[{...configured[0],feed_full_content:true},...configured.slice(1)],archive:{enabled:true}},undefined);
  await db.prepare("INSERT INTO live (item_id,kind,version,data,published_at) SELECT id,kind,version,data,updated_at FROM items WHERE id='site'").run();
  expect((await content.siteData(db,true)).streams).toHaveLength(8);expect((await content.siteData(db,true)).archive).toMatchObject({enabled:false});
+ await db.prepare('UPDATE site_stream_settings SET approved = 1 WHERE version = 1').run();
+ expect((await content.siteData(db,true)).streams).toHaveLength(9);
+ expect(((await content.siteData(db,true)).streams as Record<string, unknown>[])[0].feed_full_content).toBeUndefined();
  await db.prepare("UPDATE items SET version=2 WHERE id='site'").run();
  expect((await content.getItem(db,'site')).data.streams).toHaveLength(8);
  await expect(content.updateItem(db,actor,'site',1,{title:'stale'})).rejects.toMatchObject({code:'version_conflict'});

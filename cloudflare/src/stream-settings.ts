@@ -22,16 +22,17 @@ export function checkStreamSettings(data: Data): void {
   if (data.archive.enabled && data.streams.some((s: Data) => s.id === 'archive' || (s.path || s.id) === 'archive')) throw new ApiError(422, 'invalid', 'The combined archive needs /archive/; change the conflicting stream id or path first.');
 }
 export async function streamData(db: D1Database, version: number, live: boolean): Promise<Data> {
-  let row: {settings: string; approved: number; streams: string | null; feed_approved: number | null} | null;
+  let row: {settings: string; approved: number; streams: string | null} | null;
+  const feed = live ? "f.value AS streams FROM site_stream_settings s LEFT JOIN site_fields f ON f.version = s.version AND f.key = 'feed_full_content' AND f.approved = 1"
+    : "f.streams FROM site_stream_settings s LEFT JOIN site_feed_settings f ON f.version = s.version";
   try {
-    row = await db.prepare(`SELECT s.settings, s.approved, f.streams, f.approved AS feed_approved
-      FROM site_stream_settings s LEFT JOIN site_feed_settings f ON f.version = s.version WHERE s.version = ?`).bind(version).first();
+    row = await db.prepare(`SELECT s.settings, s.approved, ${feed} WHERE s.version = ?`).bind(version).first();
   }
   catch (e) { if (String(e).includes('no such table: site_stream_settings')) return {}; throw e; }
   if (!row || (live && !row.approved)) return {};
   try {
     const data = schema.parse(JSON.parse(row.settings));
-    return includeFeedSettings(data, row.streams && (!live || row.feed_approved) ? JSON.parse(row.streams) : undefined);
+    return includeFeedSettings(data, row.streams ? JSON.parse(row.streams) : undefined);
   }
   catch { throw new ApiError(422, 'invalid', 'Stored stream settings do not validate.'); }
 }
@@ -53,6 +54,9 @@ export function feedSettingsWrite(db: D1Database, version: number, data: Data): 
     .bind(JSON.stringify(streams), version);
 }
 export function feedSettingsApproval(db: D1Database, version: number): D1PreparedStatement {
-  return db.prepare("UPDATE site_feed_settings SET approved = 1 WHERE version = ? AND EXISTS (SELECT 1 FROM live WHERE item_id = 'site' AND version = ?)")
-    .bind(version, version);
+  return db.prepare(`INSERT INTO site_fields (version, key, value, approved)
+    SELECT f.version, 'feed_full_content', f.streams, 1
+    FROM site_feed_settings f JOIN live l ON l.item_id = 'site' AND l.version = f.version
+    WHERE f.version = ? AND f.streams <> '[]'
+    ON CONFLICT(version, key) DO NOTHING`).bind(version);
 }

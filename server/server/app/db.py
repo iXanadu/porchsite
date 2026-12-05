@@ -486,8 +486,7 @@ CREATE TABLE entry_feed (
 
 CREATE TABLE site_feed_settings (
     version INTEGER PRIMARY KEY,
-    streams TEXT NOT NULL,
-    approved INTEGER NOT NULL DEFAULT 0
+    streams TEXT NOT NULL
 );
 """),
 ]

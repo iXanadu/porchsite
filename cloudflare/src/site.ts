@@ -91,14 +91,16 @@ export async function liveView(db: D1Database, discovery: boolean | "feed" = fal
 export async function proposedView(db: D1Database, changes: { id: string; version: number }[], ready?: string, discovery: boolean | "feed" = false, approved?:ApprovedView): Promise<SiteView> {
   const includeFeed = discovery === "feed";
   const extra = includeFeed ? ", f.atom_id, f.published_at AS first_publication" : "";
-  const join = includeFeed ? " LEFT JOIN entry_feed f ON f.item_id = l.item_id" : "";
+  const feedRows = includeFeed
+    ? " LEFT JOIN entry_feed f ON f.item_id = l.item_id AND l.kind = 'entry' WHERE l.kind IN ('site', 'entry')"
+    : "";
   const { results } = await db
-    .prepare(`SELECT l.*, i.created_at${extra} FROM live l LEFT JOIN items i ON i.id = l.item_id${join} ORDER BY l.item_id`)
+    .prepare(`SELECT l.*, i.created_at${extra} FROM live l LEFT JOIN items i ON i.id = l.item_id${feedRows} ORDER BY l.item_id`)
     .all<LiveRow & { created_at: string | null; atom_id?: string; first_publication: string | null }>();
   const rows = new Map(
     results.map((r) => [r.item_id, { id: r.item_id, kind: r.kind, slug: r.slug, data: JSON.parse(r.data) as Data, published_at: r.published_at, created: r.created_at ?? "", version: r.version }]),
   );
-  const now = new Date().toISOString();
+  const now = changes.length ? new Date().toISOString() : "";
   // Every change's revision in one query.
   const { results: revs } = changes.length
     ? await db

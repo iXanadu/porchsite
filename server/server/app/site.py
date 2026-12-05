@@ -49,9 +49,12 @@ async def proposed_view(
     preview)."""
     include_feed = discovery == "feed"
     extra = ", f.atom_id, f.published_at AS first_publication" if include_feed else ""
-    join = " LEFT JOIN entry_feed f ON f.item_id = l.item_id" if include_feed else ""
+    feed_rows = (
+        " LEFT JOIN entry_feed f ON f.item_id = l.item_id AND l.kind = 'entry'"
+        " WHERE l.kind IN ('site', 'entry')" if include_feed else ""
+    )
     live = await db.fetch(
-        f"SELECT l.*, i.created_at{extra} FROM live l LEFT JOIN items i ON i.id = l.item_id{join}"
+        f"SELECT l.*, i.created_at{extra} FROM live l LEFT JOIN items i ON i.id = l.item_id{feed_rows}"
         ' ORDER BY l.item_id COLLATE "C"'
     )
     rows: dict[str, Data] = {
@@ -66,7 +69,7 @@ async def proposed_view(
         }
         for r in live
     }
-    at = now()
+    at = now() if changes else ""
     for c in changes:
         rev = await db.fetchrow(
             "SELECT r.data, r.deleted, i.kind, i.slug, i.created_at FROM revisions r JOIN items i ON i.id = r.item_id"

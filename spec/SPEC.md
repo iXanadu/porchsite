@@ -132,7 +132,11 @@ IRIs. Resolve a relative legacy value against the site origin and remove
 XML-forbidden characters at serialization. An entry has the same id in both
 feeds, even after edits. Local legacy ids use the feed's origin as before.
 The alternate link continues to follow the current address. Feed identity
-and publication metadata survive unpublishing and reapproval.
+and publication metadata survive unpublishing and reapproval. The approval
+transaction captures existing metadata before its live record or stream
+settings change. Capturing an untouched legacy entry retains its feed
+bytes. A staged feed setting cannot take effect through an approval made
+by a runtime that cannot show that setting to the owner.
 
 An approved stream can set `feed_full_content: true` (default `false`).
 The owner sees full text in feeds listed for that stream in the review.

@@ -111,14 +111,19 @@ async def test_st1_bounds_approval_history_rollback_revert_legacy_projection(db)
 
 
 async def test_st1_unseen_old_approval_and_edit_never_inherit_stale_write_no_side_effect(db):
+    configured = streams()
+    configured[0]["feed_full_content"] = True
     await content.create_item(
-        db, ACTOR, "site", {"streams": streams(), "archive": {"enabled": True}}, None
+        db, ACTOR, "site", {"streams": configured, "archive": {"enabled": True}}, None
     )
     await db.execute(
         "INSERT INTO live (item_id,kind,version,data,published_at) SELECT id,kind,version,data,updated_at FROM items WHERE id='site'"
     )
     assert len((await content.site_data(db, True))["streams"]) == 8
     assert not (await content.site_data(db, True))["archive"]["enabled"]
+    await db.execute("UPDATE site_stream_settings SET approved = 1 WHERE version = 1")
+    live = await content.site_data(db, True)
+    assert len(live["streams"]) == 9 and not live["streams"][0].get("feed_full_content")
     await db.execute("UPDATE items SET version=2 WHERE id='site'")
     assert len((await content.get_item(db, "site"))["data"]["streams"]) == 8
     with pytest.raises(ApiError) as error:

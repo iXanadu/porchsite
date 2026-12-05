@@ -67,11 +67,12 @@ def checked_settings(data):
 
 
 async def stream_data(db, version, live):
+    feed = ("f.value AS streams FROM site_stream_settings s LEFT JOIN site_fields f"
+            " ON f.version = s.version AND f.key = 'feed_full_content' AND f.approved = 1" if live else
+            "f.streams FROM site_stream_settings s LEFT JOIN site_feed_settings f ON f.version = s.version")
     try:
         row = await db.fetchrow(
-            "SELECT s.settings, s.approved, f.streams, f.approved AS feed_approved"
-            " FROM site_stream_settings s LEFT JOIN site_feed_settings f ON f.version = s.version"
-            " WHERE s.version = $1", version
+            f"SELECT s.settings, s.approved, {feed} WHERE s.version = $1", version
         )
     except asyncpg.UndefinedTableError:
         return {}
@@ -79,7 +80,7 @@ async def stream_data(db, version, live):
         return {}
     try:
         data = checked_settings(json.loads(row["settings"]))
-        enabled = json.loads(row["streams"]) if row["streams"] and (not live or row["feed_approved"]) else []
+        enabled = json.loads(row["streams"]) if row["streams"] else []
         return include_feed_settings(data, enabled)
     except (ValueError, TypeError, ValidationError):
         raise ApiError(422, "invalid", "Stored stream settings do not validate.") from None
@@ -109,6 +110,10 @@ async def stream_approval(db, version):
         version,
     )
     await db.execute(
-        "UPDATE site_feed_settings SET approved=1 WHERE version=$1 AND EXISTS (SELECT 1 FROM live WHERE item_id='site' AND version=$1)",
+        """INSERT INTO site_fields (version, key, value, approved)
+        SELECT f.version, 'feed_full_content', f.streams, 1
+        FROM site_feed_settings f JOIN live l ON l.item_id = 'site' AND l.version = f.version
+        WHERE f.version = $1 AND f.streams <> '[]'
+        ON CONFLICT(version, key) DO NOTHING""",
         version,
     )
