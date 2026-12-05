@@ -87,7 +87,7 @@
     },
     {
       "name": "search",
-      "description": "Search approved page titles and visible text with whitespace-separated AND terms, NFC then lowercase, without ranking claims. Query is 1 to 200 Unicode scalar values after trimming. Default 20, maximum 50; excerpts are at most 240 scalar values.",
+      "description": "Search approved titles, summaries, tags and stream labels with whitespace-separated AND terms, NFC then lowercase. Use page_get for full page text. Query is 1 to 200 Unicode scalar values after trimming. Default 20, maximum 50; excerpts are at most 240 scalar values.",
       "inputSchema": {
         "type": "object",
         "$schema": "https://json-schema.org/draft/2020-12/schema",
