@@ -99,7 +99,8 @@ async function oauthWriter(){
  const {client_id}=await reg.json() as any,b64=(a:Uint8Array)=>btoa(String.fromCharCode(...a)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
  const verifier=b64(crypto.getRandomValues(new Uint8Array(32))),challenge=b64(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(verifier)))),session='preview-owner-test';
  await db.prepare("INSERT INTO owner(id,name,user_handle,created_at) VALUES(1,'Owner','AA','2026-10-18')").run();
- await db.prepare("INSERT INTO sessions(token_hash,created_at,expires_at) VALUES(?,'2026-10-18','2099-01-01')").bind(b64(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(session))))).run();
+ const now=new Date(),expires=new Date(now.getTime()+24*60*60*1000);
+ await db.prepare('INSERT INTO sessions(token_hash,created_at,expires_at) VALUES(?,?,?)').bind(b64(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(session)))),now.toISOString(),expires.toISOString()).run();
  const query=new URLSearchParams({response_type:'code',client_id,redirect_uri:redirect,state:'preview',scope:'site:draft',resource:origin+'/mcp',code_challenge:challenge,code_challenge_method:'S256'}),owner='__Host-sk_owner='+session;
  const page=await go('/authorize?'+query,{headers:{Cookie:owner}}),html=await page.text(),handle=/name="handle" value="([^"]+)"/.exec(html)![1],cookie=(page.headers.get('Set-Cookie')??'').split(';')[0];
  const done=await go('/authorize',{method:'POST',headers:{Cookie:owner+'; '+cookie,'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({handle,label:'Inspection app',decision:'approve'})});
@@ -108,6 +109,7 @@ async function oauthWriter(){
  expect(token.status).toBe(200);return (await token.json() as any).access_token as string;
 }
 it('preview_oauth: actual owner consent and live grant reach inert copy',async()=>{
+ vi.useRealTimers();
  const f=await fixture(),token=await oauthWriter();
  const result=await rpc(token,'tools/call',{name:'preview_read',arguments:{approval_id:f.approval.id,path:f.path}});
  expect(result.out.result.isError).not.toBe(true);expect(JSON.parse(result.out.result.content[0].text).body).toContain('Pending selected text.');

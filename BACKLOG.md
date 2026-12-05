@@ -132,10 +132,6 @@ Prefixes: `CF-` Cloudflare edition, `SV-` server edition, `TH-` themes,
    upgrade check can still flake until they age out of the window).
 
 ## BLOCKING
-- **TEST-3** IN-PROGRESS (found 2026-12-05): five tests (three Cloudflare,
-  two server) use fixture dates that have now passed, so both suites fail
-  on main and no release can build. Tests-only fix in progress.
-
 - **RA-12** IN-PROGRESS (found 2026-10-19): the Grok Bot template's skills
   were stuck at 2026.10.13-7bde887. Since 2026.10.20-2e7a1a8 every release
   pins and publishes them, porchsite.dev/skills* is served by the
