@@ -47,6 +47,13 @@ async def proposed_view(
     published on top of what's live (an approval's items); [] is the live site.
     `ready` names an entry to show even if it is a draft (the writing desk's
     preview)."""
+    include_feed = discovery == "feed"
+    extra = ", f.atom_id, f.published_at AS first_publication" if include_feed else ""
+    join = " LEFT JOIN entry_feed f ON f.item_id = l.item_id" if include_feed else ""
+    live = await db.fetch(
+        f"SELECT l.*, i.created_at{extra} FROM live l LEFT JOIN items i ON i.id = l.item_id{join}"
+        ' ORDER BY l.item_id COLLATE "C"'
+    )
     rows: dict[str, Data] = {
         r["item_id"]: {
             "id": r["item_id"],
@@ -57,10 +64,7 @@ async def proposed_view(
             "created": r["created_at"] or "",
             "version": r["version"],
         }
-        for r in await db.fetch(
-            "SELECT l.*, i.created_at FROM live l LEFT JOIN items i ON i.id = l.item_id"
-            ' ORDER BY l.item_id COLLATE "C"'
-        )
+        for r in live
     }
     at = now()
     for c in changes:
@@ -95,6 +99,12 @@ async def proposed_view(
     visible = {SITE_ID, *(e["id"] for e in v.entries), *(c["id"] for c in v.cards), *(n["id"] for n in v.notes)}
     visible_rows = {identifier: row for identifier, row in rows.items() if identifier in visible}
     v.approved_at = {identifier: r["published_at"] for identifier, r in visible_rows.items()}
+    if include_feed:
+        v.feed_metadata = {
+            r["item_id"]: {"atom_id": r["atom_id"],
+                          "published_at": r["first_publication"]}
+            for r in live if r["atom_id"]
+        }
     if discovery:
         return v  # XML needs no share cards, image sizes or display-clock formatting.
     v.share_cards = {

@@ -13,6 +13,7 @@ from . import themes
 from .public_http import markdown_path, page_path, page_query, public_path, representation, session_request, matches_tag, PUBLIC_CACHE, training_signal
 FACTS_RELATION = '''WITH facts0(category,ident,value) AS ( SELECT 'live' AS category,l.item_id AS ident,json_build_array(l.kind,l.slug,l.version,l.published_at,i.created_at,l.data::json->>'status',l.data::json->>'stream',l.data::json->>'external_url',CASE WHEN l.item_id='site' THEN l.data ELSE NULL END,CASE WHEN l.kind='entry' AND COALESCE(l.data::json->>'status','')<>'draft' THEN COALESCE(NULLIF(l.data::json->'event'->>'end',''),l.data::json->'event'->>'start') ELSE NULL END,CASE WHEN l.kind='entry' AND COALESCE(l.data::json->>'status','')<>'draft' THEN l.data::json->>'tags' ELSE NULL END)::text AS value FROM live l LEFT JOIN items i ON i.id=l.item_id
  UNION ALL SELECT 'field',f.key,json_build_array(f.value,f.approved)::text FROM site_fields f JOIN live l ON l.version=f.version AND l.item_id='site'
+ UNION ALL SELECT 'field','feed_full_content',json_build_array(f.streams,f.approved)::text FROM site_feed_settings f JOIN live l ON l.version=f.version AND l.item_id='site' WHERE f.approved=1 AND f.streams <> '[]'
  UNION ALL SELECT 'embed','site',json_build_array(f.sources,f.approved)::text FROM site_embed_sources f JOIN live l ON l.version=f.version AND l.item_id='site'),
 facts1(category,ident,value) AS (SELECT 'streams','site',json_build_array(f.settings,f.approved)::text FROM site_stream_settings f JOIN live l ON l.version=f.version AND l.item_id='site'
  UNION ALL SELECT 'private','site',json_build_array(a.version)::text FROM private_approvals a JOIN live l ON l.version=a.version AND l.item_id='site'
@@ -119,7 +120,7 @@ def choice(req,f):
         if selected=='markdown': kind,ctype='markdown','text/markdown; charset=utf-8'
     else: return None
     paths=[s.get('path') or s['id'] for s in f['site']['streams']]
-    exists=base in ('/','/robots.txt','/sitemap.xml','/llms.txt')
+    exists=base in ('/','/robots.txt','/sitemap.xml','/feed.xml','/llms.txt')
     exists=exists or (base=='/archive/' and f['site']['archive']['enabled'])
     exists=exists or any(not e['external'] and base==f"/{e['stream']}/{e['slug']}/" for e in f['entries'])
     exists=exists or any(base==f'/{p}/feed.xml' or f['themed'] and (base==f'/{p}/' or re.fullmatch('/'+re.escape(p)+'/tags/[a-z0-9-]{1,30}/',base)) for p in paths)

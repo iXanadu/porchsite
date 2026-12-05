@@ -222,23 +222,6 @@ crawl, agents.json, ai.txt. No demonstrated consumers for small sites.
   `postgresql://USER@primary:5432,standby:5432/DB?target_session_attrs=read-write`
   (asyncpg >= 0.30, our floor, supports it). The production install was
   switched 2026-12-05. Left: document the form in the install notes.
-- **FEED-1** OPEN (found 2026-12-05): no site-wide feed. `/feed.xml` is a
-  404 and only per-stream feeds exist, so a reader given the home page
-  subscribes to whichever stream is listed first. Add an all-streams
-  `/feed.xml`, listed first in the page's feed links. Both editions.
-- **FEED-2** OPEN (found 2026-12-05): feed entries are never updated.
-  `<updated>` is the entry's date at 12:00Z, so an edit never reaches
-  readers, and `<id>` is the entry's URL, so a changed slug or external
-  link shows up as a duplicate. Fix: take times from approvals, add
-  `<published>`, and give new entries an id that never changes while
-  keeping today's ids for existing entries. Both editions.
-- **FEED-3** OPEN (found 2026-12-05): feeds carry only the summary, no
-  `<content>`. Full text, per stream, is the owner's call. Both editions.
-- **FEED-4** OPEN (found 2026-12-05, unverified): the feed's XML escaping
-  does not remove characters XML forbids (C0 controls), and no input check
-  was found that rejects them. One such character in a title or summary
-  would make the whole feed unreadable. Prove it with a test first, then
-  strip them in both editions.
 - **FLEET-1** OPEN (found 2026-11-30, owner): an operator's status site
   run on this engine drifts out of date against the records it shows.
   Find what is stale and why (a manual export, a stopped sync, a cache),

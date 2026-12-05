@@ -153,7 +153,10 @@ function thumb(v: string): Raw {
 function entryName(x: unknown): string {
   if (x && typeof x === "object" && !Array.isArray(x)) {
     const o = x as Data;
-    if (o.id && o.title && ("layout" in o || "dated_addresses" in o)) return `${String(o.title)} (${String(o.id)}) · ${o.sort === "title" ? "By title" : "Newest first"} · /${String(o.path || o.id)}/`;
+    if (o.id && o.title && ("layout" in o || "dated_addresses" in o)) {
+      const feed = o.feed_full_content === true ? " · Full text in feeds" : "";
+      return `${String(o.title)} (${String(o.id)}) · ${o.sort === "title" ? "By title" : "Newest first"} · /${String(o.path || o.id)}/${feed}`;
+    }
     const main = o.label ?? o.title ?? o.value ?? o.name ?? o.kind ?? o.day ?? o.from;
     const url = o.url ?? o.href;
     if (main !== undefined && main !== null && main !== "") return url ? `${String(main)} (${String(url)})` : String(main);

@@ -20,7 +20,7 @@ from .html import esc, markdown, redirect, respond
 Data = dict[str, Any]
 
 from server.spec.archive import archive_main
-from server.spec.theme import stream_items
+from server.spec.theme import site_feed_link, stream_items
 
 CSS = """
 :root{--bg:#f6f4ef;--card:#fffdf8;--ink:#1d1f1c;--body:#363a34;--muted:#5b6159;--rule:#ddd8cc;--accent:#2f5d50}
@@ -58,7 +58,7 @@ def _page_html(
     canonical_html = f'<link rel="canonical" href="{esc(canonical)}">' if canonical else ""
     owner = f"{esc(s['owner_name'])} · " if s.get("owner_name") else ""
     return (
-        '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">\n'
+        f'<!doctype html><html lang="en"><head>{site_feed_link(s["title"])}<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">\n'
         f'<title>{esc(title)}</title><meta name="description" content="{esc(description)}"><meta property="og:title" content="{esc(title)}">\n'
         f'<meta property="og:description" content="{esc(description)}"><style>{CSS}</style>{canonical_html}</head>\n'
         f'<body data-kind="{esc(kind)}" data-id="{esc(id)}"><div class="wrap"><header><a class="logo" href="/">{esc(s["title"])}</a><nav>{links}</nav></header><main>{main}</main>\n'

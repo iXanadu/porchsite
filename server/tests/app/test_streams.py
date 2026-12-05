@@ -2,6 +2,8 @@
 
 import asyncio
 import json
+import re
+from xml.etree import ElementTree as ET
 
 import pytest
 import pytest_asyncio
@@ -10,6 +12,7 @@ from server.app import approvals, changes, content, history, importer
 from server.app.errors import ApiError
 from server.app.theme import feed, search_index
 from server.spec import theme
+from server.spec.sitemap import sitemap
 from server.spec.site import view
 
 from .conftest import TABLES
@@ -325,6 +328,16 @@ async def test_st2_private_archive_gate_before_query_or_redirect_and_owner_reade
     await publish(db, ["site"])
     read, _, _ = await reader(db, browser_factory)
     visitor = browser_factory()
+    for browser in (visitor, own, read):
+        for method in ("GET", "HEAD"):
+            headers = {"If-None-Match": "*"}
+            combined = await browser.at("/feed.xml", method=method, headers=headers)
+            stream = await browser.at("/guide/feed.xml", method=method, headers=headers)
+            assert combined.status_code == stream.status_code
+            for header in ("Cache-Control", "ETag"):
+                assert combined.headers.get(header) == stream.headers.get(header)
+            if method == "HEAD" or combined.status_code == 404:
+                assert combined.content == stream.content
     for path in (
         "/archive/",
         "/archive",
@@ -431,3 +444,106 @@ async def test_ar_archive_filter_exact_end(db, http):
                     assert response.status_code==400
                     assert 'etag' not in response.headers and 'location' not in response.headers
                     if method=='HEAD': assert response.content==b''
+
+
+async def test_atom_site_and_stream_use_approved_entries_with_stable_ids_and_content(db, http):
+    source = "https://player.example"
+    settings = [{"id": "one", "title": "One"}, {"id": "two", "title": "Two"}]
+    site_item = await content.create_item(db, ACTOR, "site", {
+        "title": "Feed site", "theme": "personal-homepage", "streams": settings,
+        "sections": ["one"], "embed_sources": [source],
+    }, None)
+
+    async def create(title, **extra):
+        return await content.create_item(db, ACTOR, "entry", {
+            "title": title, "stream": "two", "date": "2026-10-17", "status": "ready", **extra,
+        }, None)
+
+    legacy = await create("Legacy local", slug="legacy")
+    absolute = await create("Legacy absolute", external_url="https://example.org/P%C3%A9?x=1&y=2")
+    relative = await create("Legacy relative", external_url="/about")
+    malformed = await create("Legacy malformed", external_url="https://example.org/a\x01b")
+    entry = await create(
+        "Public\x01🪴 entry", slug="new-entry", date="2026-10-19",
+        body="**Body**\n\n!embed[Player](https://player.example/video)",
+    )
+    external = await create("External", external_url="https://example.org/entry", body="Not a local body")
+    await create("Unpublished item")
+    await create("Draft item", status="draft")
+    legacy_ids = [row["id"] for row in (legacy, absolute, relative, malformed)]
+    older = [await create(f"Older entry {day}", stream="one", date=f"2026-10-{day:02d}")
+             for day in range(1, 17)]
+    await publish(db, ["site", *legacy_ids, entry["id"], external["id"], *(row["id"] for row in older)])
+    await db.execute("DELETE FROM entry_feed WHERE item_id = ANY($1)", legacy_ids)
+
+    def items(response):
+        return {e.findtext("{*}title"): e for e in ET.fromstring(response.content).findall("{*}entry")}
+
+    initial = await http.get("/feed.xml")
+    stream = await http.get("/two/feed.xml")
+    assert initial.status_code == 200
+    for header in ("Content-Type", "Cache-Control", "Content-Signal"):
+        assert initial.headers[header] == stream.headers[header]
+    tag = initial.headers["ETag"]
+    assert (await http.get("/feed.xml", headers={"If-None-Match": tag})).status_code == 304
+    head = await http.head("/feed.xml")
+    assert head.headers["ETag"] == tag and head.content == b""
+    assert "<content" not in initial.text
+    before_items = items(initial)
+    assert next(iter(before_items)) == "Public🪴 entry"
+    assert "Unpublished item" not in before_items and "Draft item" not in before_items
+    assert len(before_items) == 20 and "Older entry 3" in before_items and "Older entry 2" not in before_items
+    ids = {
+        "Legacy local": ORIGIN + "/two/legacy/",
+        "Legacy absolute": "https://example.org/P%C3%A9?x=1&y=2",
+        "Legacy relative": ORIGIN + "/about",
+        "Legacy malformed": "https://example.org/ab",
+    }
+    for feed_items in (before_items, items(stream)):
+        assert {title: feed_items[title].findtext("{*}id") for title in ids} == ids
+    for path in ("/", "/two/", "/two/new-entry/"):
+        response = await http.get(path)
+        assert re.findall(r'type="application/atom\+xml"[^>]+href="([^"]+)"', response.text) == [
+            "/feed.xml", "/one/feed.xml", "/two/feed.xml",
+        ]
+
+    proposal = await content.update_item(db, ACTOR, "site", site_item["version"], {
+        "streams": [settings[0], {**settings[1], "path": "reports", "feed_full_content": True}],
+    })
+    assert "Full text in feeds" in changes.what_changed("site", proposal["data"], site_item["data"])
+    assert (await http.get("/feed.xml")).content == initial.content
+    await publish(db, ["site"])
+    opted_in = items(await http.get("/feed.xml"))
+    full = opted_in["Public🪴 entry"].find("{*}content")
+    assert full.attrib["type"] == "html"
+    assert "<strong>Body</strong>" in full.text
+    assert '<a href="https://player.example/video">Player</a>' in full.text
+    assert "iframe" not in full.text
+    assert "<iframe" in (await http.get("/reports/new-entry/")).text
+    assert opted_in["External"].find("{*}content") is None
+    assert {title: opted_in[title].findtext("{*}id") for title in ids} == ids
+
+    before = before_items["Public🪴 entry"]
+    assert before.findtext("{*}id").startswith("urn:uuid:")
+    assert before.findtext("{*}published")
+    await content.update_item(db, ACTOR, entry["id"], entry["version"], {
+        "title": "Renamed", "slug": "renamed", "external_url": "https://example.org/renamed",
+    })
+    await content.update_item(db, ACTOR, absolute["id"], absolute["version"], {
+        "external_url": "https://example.org/moved",
+    })
+    await publish(db, [entry["id"], absolute["id"]])
+    edited = items(await http.get("/reports/feed.xml"))
+    after = edited["Renamed"]
+    assert after.findtext("{*}id") == before.findtext("{*}id")
+    assert after.findtext("{*}published") == before.findtext("{*}published")
+    assert after.findtext("{*}updated") != before.findtext("{*}updated")
+    assert after.find("{*}link").attrib["href"] == "https://example.org/renamed"
+    assert after.find("{*}content") is None
+    assert edited["Legacy absolute"].findtext("{*}id") == ids["Legacy absolute"]
+    assert edited["Legacy absolute"].find("{*}link").attrib["href"] == "https://example.org/moved"
+    assert (await http.get("/feed.xml", headers={"If-None-Match": tag})).status_code == 200
+    from server.app.site import live_view
+    controls = "\x00\x0b\ufffe\uffff\ud800"
+    root = ET.fromstring(sitemap(await live_view(db, discovery=True), ORIGIN + controls))
+    assert root.findtext("{*}url/{*}loc") == ORIGIN + "/"

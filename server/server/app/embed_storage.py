@@ -9,7 +9,7 @@ from server.spec.embed_url import embed_sources
 from .db import dumps, transaction
 from .errors import ApiError
 from .site_fields import broker_data, private_data, training_data
-from .stream_settings import stream_data, stream_projection, checked_settings
+from .stream_settings import stream_data, stream_projection, checked_settings, include_feed_settings
 
 
 def stored_data(kind, data):
@@ -98,4 +98,4 @@ def approved_source_data(data, rows):
         value = at("field", name)
         return value[0] if value and value[1] else fallback
     sources = at("embed")
-    return {**data, **settings, "broker": field("broker", ""), "private": field("private", False) is True and at("private") is not None, "ai_training_disabled": field("ai_training_disabled", False) is True and at("training") is not None, "embed_sources": (sources[0] if sources[1] else []) if sources else data.get("embed_sources", [])}
+    return {**include_feed_settings({**data, **settings}, field("feed_full_content", [])), "broker": field("broker", ""), "private": field("private", False) is True and at("private") is not None, "ai_training_disabled": field("ai_training_disabled", False) is True and at("training") is not None, "embed_sources": (sources[0] if sources[1] else []) if sources else data.get("embed_sources", [])}

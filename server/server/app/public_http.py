@@ -16,7 +16,7 @@ def training_signal(disabled):
 
 
 def public_path(path):
-    return path in ('/', '/robots.txt', '/sitemap.xml') or bool(re.fullmatch(
+    return path in ('/', '/robots.txt', '/sitemap.xml', '/feed.xml') or bool(re.fullmatch(
         r'/[a-z][a-z0-9-]{0,29}/(?:[a-z0-9-]{1,80}/|tags/[a-z0-9-]{1,30}/|feed\.xml)?', path))
 
 

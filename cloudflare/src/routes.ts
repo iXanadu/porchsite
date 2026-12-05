@@ -227,13 +227,21 @@ function themedHtml(body: string, status = 200, sources?: unknown, origin = ""):
 
 /** Public pages through the site's theme, or null for the built-in look. */
 async function themedPage(req: Request, env: Env, path: string, grant?:()=>Promise<void>): Promise<Response | null> {
+  const atom = /^\/([a-z][a-z0-9-]{0,29})\/feed\.xml$/.exec(path);
+  const isFeed = path === "/feed.xml" || !!atom;
   const isPublic =
-    path === "/" || path === "/archive" ||
+    isFeed || path === "/" || path === "/archive" ||
     /^\/(e|static)\//.test(path) ||
     /^\/[a-z][a-z0-9-]{0,29}\/((tags\/[a-z0-9-]{1,30}\/)|search\.json|feed\.xml|[a-z0-9-]{1,80}\/)?$/.test(path);
   if (!isPublic) return null;
-  const v = await contentView(req,env,false,grant);
+  const v = await contentView(req,env,isFeed ? "feed" : false,grant);
   const origin = new URL(req.url).origin;
+  if (isFeed) {
+    const stream = atom?.[1] ?? null;
+    const enabled = theme.feedContentStreams(v, stream);
+    const look = enabled.size ? await themes.load(env.DB, String(v.site.theme)) : null;
+    return theme.feed(v, stream, origin, look, enabled);
+  }
   if ((path === "/archive/" || path === "/archive") && v.site.archive?.enabled) {
     const filters = archiveFilter(new URL(req.url).searchParams);
     if (path === "/archive") return new Response(null, {status:301, headers:{Location:"/archive/"+new URL(req.url).search, "Cache-Control":"no-cache"}});
@@ -247,9 +255,6 @@ async function themedPage(req: Request, env: Env, path: string, grant?:()=>Promi
     const moved = v.entries.find((x) => x.slug === old[1]);
     if (moved) return new Response(null, { status: 301, headers: { Location: moved.external_url || moved.page } });
   }
-  // Feeds are the site's own, whatever its look.
-  const atom = /^\/([a-z][a-z0-9-]{0,29})\/feed\.xml$/.exec(path);
-  if (atom) return theme.feed(v, atom[1], origin);
   const name = await themes.load(env.DB, String(v.site.theme));
   if (!name) return null;
   const release = v.updated.replace(/[^0-9A-Za-z]/g, "") || "0";
@@ -269,7 +274,7 @@ async function themedPage(req: Request, env: Env, path: string, grant?:()=>Promi
   return null;
 }
 
-async function contentView(req: Request, env: Env, discovery = false, grant?:()=>Promise<void>) {
+async function contentView(req: Request, env: Env, discovery: boolean | "feed" = false, grant?:()=>Promise<void>) {
   if(grant){await grant();return site.liveView(env.DB,discovery);}
   const state=readStates.get(env);
   if(state&&!state.access.isPrivate)return state.view??=site.liveView(env.DB,discovery,sessionRequest(req)?undefined:state.approved).then(v=>{if(v.site.private)throw new privacy.PrivateContentDenied();if(state.fast)v.now=new Date(state.fast.now);return v;});

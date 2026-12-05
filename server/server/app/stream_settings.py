@@ -9,11 +9,21 @@ from .db import dumps
 from .errors import ApiError
 
 
+def include_feed_settings(data, enabled):
+    if not enabled or "streams" not in data:
+        return data
+    return {
+        **data,
+        "streams": [{**stream, "feed_full_content": True} if stream["id"] in enabled else stream
+                    for stream in data["streams"]],
+    }
+
+
 def stream_projection(data):
     legacy = {k: v for k, v in data.items() if k != "archive"}
     if "streams" not in data:
         return legacy
-    kept = [{k: v for k, v in s.items() if k != "sort"} for s in data["streams"][:8]]
+    kept = [{k: v for k, v in s.items() if k not in ("sort", "feed_full_content")} for s in data["streams"][:8]]
     ids = {s["id"] for s in kept}
     return {
         **legacy,
@@ -59,14 +69,18 @@ def checked_settings(data):
 async def stream_data(db, version, live):
     try:
         row = await db.fetchrow(
-            "SELECT settings, approved FROM site_stream_settings WHERE version = $1", version
+            "SELECT s.settings, s.approved, f.streams, f.approved AS feed_approved"
+            " FROM site_stream_settings s LEFT JOIN site_feed_settings f ON f.version = s.version"
+            " WHERE s.version = $1", version
         )
     except asyncpg.UndefinedTableError:
         return {}
     if not row or (live and not row["approved"]):
         return {}
     try:
-        return checked_settings(json.loads(row["settings"]))
+        data = checked_settings(json.loads(row["settings"]))
+        enabled = json.loads(row["streams"]) if row["streams"] and (not live or row["feed_approved"]) else []
+        return include_feed_settings(data, enabled)
     except (ValueError, TypeError, ValidationError):
         raise ApiError(422, "invalid", "Stored stream settings do not validate.") from None
 
@@ -79,15 +93,22 @@ async def stream_write(db, version, data):
     ).data()
     settings = checked_settings({k: normalized[k] for k in ("streams", "sections", "archive")})
     check_stream_settings(settings)
+    enabled = [stream["id"] for stream in settings["streams"] if stream.pop("feed_full_content", False)]
     await db.execute(
         "INSERT INTO site_stream_settings (version,settings) VALUES ($1,$2) ON CONFLICT (version) DO UPDATE SET settings=excluded.settings,approved=0",
         version,
         dumps(settings),
     )
+    await db.execute("INSERT INTO site_feed_settings (version, streams) VALUES ($1, $2)",
+                     version, dumps(enabled))
 
 
 async def stream_approval(db, version):
     await db.execute(
         "UPDATE site_stream_settings SET approved=1 WHERE version=$1 AND EXISTS (SELECT 1 FROM live WHERE item_id='site' AND version=$1)",
+        version,
+    )
+    await db.execute(
+        "UPDATE site_feed_settings SET approved=1 WHERE version=$1 AND EXISTS (SELECT 1 FROM live WHERE item_id='site' AND version=$1)",
         version,
     )

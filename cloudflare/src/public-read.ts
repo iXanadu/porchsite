@@ -11,6 +11,7 @@ import {markdownPath,pagePath,pageQuery,publicPath,representation,sessionRequest
 const LOCAL_HERO_SQL="substr(json_extract(data,'$.hero'),1,7)='/media/' AND length(substr(json_extract(data,'$.hero'),8,32))=32 AND substr(json_extract(data,'$.hero'),8,32) NOT GLOB '*[^0-9a-f]*' AND substr(json_extract(data,'$.hero'),40) IN ('.jpg','.png','.webp')";
 export const FACTS_RELATION=`WITH facts0(category,ident,value) AS ( SELECT 'live' AS category,l.item_id AS ident,json_array(l.kind,l.slug,l.version,l.published_at,i.created_at,json_extract(l.data,'$.status'),json_extract(l.data,'$.stream'),json_extract(l.data,'$.external_url'),CASE WHEN l.item_id='site' THEN l.data ELSE NULL END,CASE WHEN l.kind='entry' AND COALESCE(json_extract(l.data,'$.status'),'')<>'draft' THEN COALESCE(NULLIF(json_extract(l.data,'$.event.end'),''),json_extract(l.data,'$.event.start')) ELSE NULL END,CASE WHEN l.kind='entry' AND COALESCE(json_extract(l.data,'$.status'),'')<>'draft' THEN json_extract(l.data,'$.tags') ELSE NULL END) AS value FROM live l LEFT JOIN items i ON i.id=l.item_id
  UNION ALL SELECT 'field',f.key,json_array(f.value,f.approved) FROM site_fields f JOIN live l ON l.version=f.version AND l.item_id='site'
+ UNION ALL SELECT 'field','feed_full_content',json_array(f.streams,f.approved) FROM site_feed_settings f JOIN live l ON l.version=f.version AND l.item_id='site' WHERE f.approved=1 AND f.streams <> '[]'
  UNION ALL SELECT 'embed','site',json_array(f.sources,f.approved) FROM site_embed_sources f JOIN live l ON l.version=f.version AND l.item_id='site'),
 facts1(category,ident,value) AS (SELECT 'streams','site',json_array(f.settings,f.approved) FROM site_stream_settings f JOIN live l ON l.version=f.version AND l.item_id='site'
  UNION ALL SELECT 'private','site',json_array(a.version) FROM private_approvals a JOIN live l ON l.version=a.version AND l.item_id='site'
@@ -85,7 +86,7 @@ export function choice(req:Request,f:Facts):Choice|null{
  else if(pagePath(base)){const selected=md?'markdown':representation(req.headers.get('Accept'));if(!selected)return null;if(selected==='markdown'){kind='markdown';type='text/markdown; charset=utf-8';}}
  else return null;
  const st=f.site.streams as Record<string,any>[],paths=st.map(s=>String(s.path||s.id));
- let exists=['/','/robots.txt','/sitemap.xml','/llms.txt'].includes(base);
+ let exists=['/','/robots.txt','/sitemap.xml','/feed.xml','/llms.txt'].includes(base);
  if(base==='/archive/'&&f.site.archive.enabled)exists=true;
  if(f.entries.some(e=>!e.external&&base===`/${e.stream}/${e.slug}/`))exists=true;
  if(paths.some(p=>base===`/${p}/feed.xml`||f.themed&&(base===`/${p}/`||new RegExp('^/'+p+'/tags/[a-z0-9-]{1,30}/$').test(base))))exists=true;

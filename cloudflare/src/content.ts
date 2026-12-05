@@ -1,4 +1,4 @@
-import { streamWrite, checkStreamSettings } from "./stream-settings";
+import { streamWrite, checkStreamSettings, feedSettingsWrite } from "./stream-settings";
 import { brokerWrite } from "./site-fields";
 import { storedData, sourceData, sourceWrite, migrateSources } from "./embed-storage";
 /**
@@ -217,7 +217,11 @@ async function write(
       )
       .bind(action, actor, reason, at, item.id, item.version),
   );
-  if (item.kind === "site") stmts.push(streamWrite(db, item.version, item.data), sourceWrite(db, item.version, item.data), brokerWrite(db, item.version, item.data));
+  if (item.kind === "site") stmts.push(streamWrite(db, item.version, item.data), feedSettingsWrite(db, item.version, item.data), sourceWrite(db, item.version, item.data), brokerWrite(db, item.version, item.data));
+  if (expected === null && item.kind === "entry") {
+    stmts.push(db.prepare("INSERT INTO entry_feed (item_id, atom_id) VALUES (?, ?)")
+      .bind(item.id, `urn:uuid:${crypto.randomUUID()}`));
+  }
   // A changed address is remembered, so the old one can send visitors on.
   if (expected !== null && from && item.slug && from !== item.slug) {
     stmts.push(

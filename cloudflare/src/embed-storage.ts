@@ -1,4 +1,4 @@
-import { streamData, streamProjection, schema as streamSchema } from "./stream-settings";
+import { includeFeedSettings, streamData, streamProjection, schema as streamSchema } from "./stream-settings";
 /** Versioned site extension. Legacy item JSON stays readable on rollback. */
 import { brokerData, privateData, trainingData } from "./site-fields";
 import { embedSources } from "./embed-url";
@@ -64,5 +64,5 @@ export function approvedSourceData(data:Data,rows:[string,string,any[]][]):Data 
  if(extension?.[1])try{settings=streamSchema.parse(extension[0]);}catch{throw new ApiError(422,'invalid','Stored stream settings do not validate.');}
  const field=(name:string,fallback:unknown)=>{const value=at('field',name);return value?.[1]?value[0]:fallback;};
  const sources=at('embed');
- return {...data,...settings,broker:field('broker',''),private:field('private',false)===true&&!!at('private'),ai_training_disabled:field('ai_training_disabled',false)===true&&!!at('training'),embed_sources:sources?(sources[1]?sources[0]:[]):data.embed_sources??[]};
+ return {...includeFeedSettings({...data,...settings},field('feed_full_content',undefined) as string[] | undefined),broker:field('broker',''),private:field('private',false)===true&&!!at('private'),ai_training_disabled:field('ai_training_disabled',false)===true&&!!at('training'),embed_sources:sources?(sources[1]?sources[0]:[]):data.embed_sources??[]};
 }

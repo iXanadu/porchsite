@@ -1,4 +1,4 @@
-import { streamItems } from "./theme";
+import { siteFeedLink, streamItems } from "./theme";
 import { archiveMain, type ArchiveFilter } from "./archive";
 import { sourceData } from "./embed-storage";
 /**
@@ -25,6 +25,11 @@ interface LiveRow {
   published_at: string;
 }
 
+export interface FeedEntryMetadata {
+  atom_id: string;
+  published_at: string | null;
+}
+
 export interface SiteView {
   site: Data;
   entries: Data[];
@@ -34,6 +39,7 @@ export interface SiteView {
   updated: string;
   /** Approval timestamps are view-only discovery metadata, never item data. */
   approved_at?: Record<string, string>;
+  feed_metadata?: Record<string, FeedEntryMetadata>;
   /** The hero image's pixel size, when known. */
   hero_size: [number, number];
   /** Each entry's share card, /media/<name>, when it matches the entry's version. */
@@ -73,7 +79,7 @@ export function view(site: Data, rows: { id: string; kind: string; slug: string 
 /** Only the anonymous request's already-approved facts, never an authority grant. */
 export type ApprovedView={siteVersion:number;rawSite:Data;site:Data;siteRows:unknown[];shares:{id:string;version:number;name:string}[]};
 const canonicalData=(value:any):any=>Array.isArray(value)?value.map(canonicalData):value&&typeof value==='object'?Object.fromEntries(Object.keys(value).sort().map(k=>[k,canonicalData(value[k])])):value;
-export async function liveView(db: D1Database, discovery = false, approved?:ApprovedView): Promise<SiteView> {
+export async function liveView(db: D1Database, discovery: boolean | "feed" = false, approved?:ApprovedView): Promise<SiteView> {
   return proposedView(db, [], undefined, discovery, approved);
 }
 
@@ -82,10 +88,13 @@ export async function liveView(db: D1Database, discovery = false, approved?:Appr
  * what's live (an approval's items); [] is the live site. `ready` names an
  * entry to show even if it is a draft (the writing desk's preview).
  */
-export async function proposedView(db: D1Database, changes: { id: string; version: number }[], ready?: string, discovery = false, approved?:ApprovedView): Promise<SiteView> {
+export async function proposedView(db: D1Database, changes: { id: string; version: number }[], ready?: string, discovery: boolean | "feed" = false, approved?:ApprovedView): Promise<SiteView> {
+  const includeFeed = discovery === "feed";
+  const extra = includeFeed ? ", f.atom_id, f.published_at AS first_publication" : "";
+  const join = includeFeed ? " LEFT JOIN entry_feed f ON f.item_id = l.item_id" : "";
   const { results } = await db
-    .prepare("SELECT l.*, i.created_at FROM live l LEFT JOIN items i ON i.id = l.item_id ORDER BY l.item_id")
-    .all<LiveRow & { created_at: string | null }>();
+    .prepare(`SELECT l.*, i.created_at${extra} FROM live l LEFT JOIN items i ON i.id = l.item_id${join} ORDER BY l.item_id`)
+    .all<LiveRow & { created_at: string | null; atom_id?: string; first_publication: string | null }>();
   const rows = new Map(
     results.map((r) => [r.item_id, { id: r.item_id, kind: r.kind, slug: r.slug, data: JSON.parse(r.data) as Data, published_at: r.published_at, created: r.created_at ?? "", version: r.version }]),
   );
@@ -116,6 +125,11 @@ export async function proposedView(db: D1Database, changes: { id: string; versio
   const visible = new Set([SITE_ID, ...v.entries.map(e=>e.id), ...v.cards.map(c=>c.id), ...v.notes.map(n=>n.id)]);
   const visibleRows = [...rows].filter(([id])=>visible.has(id));
   v.approved_at = Object.fromEntries(visibleRows.map(([id,r])=>[id,r.published_at]));
+  if (includeFeed) {
+    v.feed_metadata = Object.fromEntries(results.flatMap((r) => r.atom_id ? [[r.item_id, {
+      atom_id: r.atom_id, published_at: r.first_publication,
+    }]] : []));
+  }
   if (discovery) {
     return v; // XML needs no share cards, image-size lookup or display-clock formatting.
   }
@@ -170,7 +184,7 @@ const BUILTIN_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src 'sel
 function page(v: SiteView, title: string, description: string, main: Raw, kind: string, id = "", origin = "", provenance?: unknown, canonical = ""): Response {
   const s = v.site;
   return respond(
-    raw(finishEmbeds(html`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+    raw(finishEmbeds(html`<!doctype html><html lang="en"><head>${raw(siteFeedLink(s.title))}<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${title}</title><meta name="description" content="${description}"><meta property="og:title" content="${title}">
 <meta property="og:description" content="${description}"><style>${raw(CSS)}</style>${canonical ? html`<link rel="canonical" href="${canonical}">` : ""}</head>
 <body data-kind="${kind}" data-id="${id}"><div class="wrap"><header><a class="logo" href="/">${s.title}</a><nav>${[...s.links, ...(s.archive?.enabled ? [{url:"/archive/",label:s.archive.title}] : [])].map(
