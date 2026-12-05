@@ -257,6 +257,10 @@ crawl, agents.json, ai.txt. No demonstrated consumers for small sites.
   then upgrade, both with security review. Both advisories are reachable only after sign-in
   (checked 2026-12-05). Also: an application-side request byte cap is
   possible on 2.0.0 and is not set today.
+- **CF-31** OPEN (found 2026-12-05, CF-30 security review): MCP search
+  matches a stream's internal title but not the menu label visitors see,
+  so searching for the visible label finds nothing. Match the label too,
+  both editions.
 - **OPS-1** OPEN (found 2026-11-07): nothing retires worktrees. Every
   review, test and baseline run made its own (`porchsite-<item>-<role>`,
   about 640 MB each with node_modules and build output). 434 had piled up
