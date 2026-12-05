@@ -3,7 +3,7 @@ import json
 import re
 from dataclasses import replace
 import pytest
-from server.app import content,approvals,agent_traffic,public_read
+from server.app import content,approvals,agent_traffic,public_read,read_keys
 from .test_agent_map import request
 from .conftest import TABLES
 ORIGIN='https://site.example'
@@ -43,6 +43,7 @@ async def test_af_article_http_convergence_and_private_boundary(db,http,app,mode
     assert 'author' not in ld and 'dateModified' not in ld
     draft=await content.update_item(db,ACTOR,entry['id'],entry['version'],{'title':'Draft title canary'})
     assert draft['version']==2
+    await approvals.request(db,ACTOR,[entry['id']],'Pending title change')
     warm=await get(path)
     assert warm.content==first.content and warm.headers==first.headers
     head=await http.head(path)
@@ -64,3 +65,8 @@ async def test_af_article_http_convergence_and_private_boundary(db,http,app,mode
     await approvals.publish_now(db,[{'id':hidden['id'],'version':hidden['version']}],'',ORIGIN)
     denied=await get(path,headers={'If-None-Match':first.headers['etag']})
     assert denied.status_code==404 and 'etag' not in denied.headers and 'Published entry' not in denied.text
+    assert 'application/ld+json' not in denied.text
+    credential=await read_keys.create(db,'Article reader')
+    reader=await get(path,headers={'Authorization':'Bearer '+credential['token']})
+    assert reader.status_code==200 and 'Published entry' in reader.text
+    assert 'Draft title canary' not in reader.text and 'application/ld+json' not in reader.text

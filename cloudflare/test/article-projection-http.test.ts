@@ -7,6 +7,7 @@ import * as content from '../src/content';
 import * as approvals from '../src/approvals';
 import * as traffic from '../src/agent-traffic';
 import * as read from '../src/public-read';
+import * as readers from '../src/read-keys';
 const origin='https://site.example',actor='assistant:test',base={...env,SITE_URL:origin} as unknown as Env,db=base.DB;
 beforeEach(async()=>{
  vi.restoreAllMocks();traffic.reset(db);
@@ -32,6 +33,7 @@ for(const mode of ['live','copies','responses'])it('af_article_http convergence 
  const ld=JSON.parse(/<script type="application\/ld\+json">([^]*?)<\/script>/.exec(body)![1]);
  expect(ld['@type']).toBe('BlogPosting');expect(ld.headline).toBe('Published entry');expect(ld.datePublished).toBe('2026-10-17');expect(ld).not.toHaveProperty('author');expect(ld).not.toHaveProperty('dateModified');
  const draft=await content.updateItem(db,actor,entry.id,entry.version,{title:'Draft title canary'});expect(draft.version).toBe(2);
+ await approvals.request(db,actor,[entry.id],'Pending title change');
  const warm=await get(path);expect(await warm.text()).toBe(body);expect([...warm.headers]).toEqual([...first.headers]);
  const head=await get(path,{},'HEAD');expect(await head.text()).toBe('');expect([...head.headers]).toEqual([...first.headers]);
  const unchanged=await get(path,{'If-None-Match':first.headers.get('ETag')!});expect(unchanged.status).toBe(304);expect(await unchanged.text()).toBe('');
@@ -42,5 +44,13 @@ for(const mode of ['live','copies','responses'])it('af_article_http convergence 
  expect(await selected.text()).toBe(md);expect(selected.headers.get('ETag')).toBe(direct.headers.get('ETag'));
  expect(md).not.toContain('Private canary');
  const hidden=await content.updateItem(db,actor,site.id,site.version,{private:true});await approvals.publishNow(db,[{id:hidden.id,version:hidden.version}],'',origin);
- const denied=await get(path,{'If-None-Match':first.headers.get('ETag')!});expect(denied.status).toBe(404);expect(denied.headers.has('ETag')).toBe(false);expect(await denied.text()).not.toContain('Published entry');
+ const denied=await get(path,{'If-None-Match':first.headers.get('ETag')!});expect(denied.status).toBe(404);expect(denied.headers.has('ETag')).toBe(false);const deniedBody=await denied.text();
+ expect(deniedBody).not.toContain('Published entry');
+ expect(deniedBody).not.toContain('application/ld+json');
+ const credential=await readers.create(db,'Article reader');
+ const reader=await get(path,{Authorization:'Bearer '+credential.token}),readerBody=await reader.text();
+ expect(reader.status).toBe(200);
+ expect(readerBody).toContain('Published entry');
+ expect(readerBody).not.toContain('Draft title canary');
+ expect(readerBody).not.toContain('application/ld+json');
 });
