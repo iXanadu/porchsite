@@ -1,6 +1,7 @@
 """AF-7 acceptance, paired with native Worker public-artifacts tests."""
 import asyncio
 from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 import json
 import pytest
 from server.app import approvals,content,site,public_artifacts as artifacts,public_read,agent_traffic,content_revision
@@ -207,12 +208,23 @@ async def test_af_prebuild_corrupt_body(db,http):
     assert (await http.get('/')).content==first.content
 
 
+def next_new_york_fallback():
+    earliest = datetime.now(UTC) + timedelta(days=1)
+
+    def fallback(year):
+        november = datetime(year, 11, 1, 6, tzinfo=UTC)
+        return november + timedelta(days=(6 - november.weekday()) % 7)
+
+    this_year = fallback(earliest.year)
+    return this_year if this_year >= earliest else fallback(earliest.year + 1)
+
+
 async def test_af_prebuild_dst_clock(db,http,monkeypatch):
-    from datetime import datetime
     one,_=await fixture(db)
     hours=await content.update_item(db,ACTOR,'site',one['version'],{'theme':'local-business','timezone':'America/New_York','hours':{'weekly':[{'day':'sun','open':'01:00','close':'01:30'}]}})
     await publish(db,hours)
-    current=datetime.fromisoformat('2026-11-01T05:59:30+00:00')
+    fallback=next_new_york_fallback()
+    current=fallback-timedelta(seconds=30)
     original=site.live_view
     async def clocked(*args,**kwargs):
         view=await original(*args,**kwargs)
@@ -222,7 +234,7 @@ async def test_af_prebuild_dst_clock(db,http,monkeypatch):
     monkeypatch.setattr(artifacts.time,'time',lambda:current.timestamp())
     before=await http.get('/')
     assert 'Closed now' in before.text and await count(db)==1
-    current=datetime.fromisoformat('2026-11-01T06:00:00+00:00')
+    current=fallback
     after=await http.get('/',headers={'If-None-Match':before.headers['etag']})
     assert after.status_code==200 and 'Open now' in after.text
     assert after.headers['etag']!=before.headers['etag'] and await count(db)==1
@@ -427,21 +439,23 @@ async def test_af_prebuild_unpublish_race(db,http,monkeypatch):
 
 
 async def test_af_prebuild_local_midnight_notice_event(db,http,monkeypatch):
-    from datetime import datetime
     from server.app import themes
     from server.app.db import dumps
     from httpx import Response
+    fallback=next_new_york_fallback()
+    event_day=fallback.date().isoformat()
+    midnight=fallback.replace(hour=5)+timedelta(days=1)
     one,entry=await fixture(db)
-    dated=await content.update_item(db,ACTOR,'site',one['version'],{'theme':'event-page','timezone':'America/New_York','notice':{'text':'Until midnight only','until':'2026-11-01'}})
+    dated=await content.update_item(db,ACTOR,'site',one['version'],{'theme':'event-page','timezone':'America/New_York','notice':{'text':'Until midnight only','until':event_day}})
     await publish(db,dated)
-    event=await content.update_item(db,ACTOR,entry['id'],entry['version'],{'event':{'start':'2026-11-01T23:59'}})
+    event=await content.update_item(db,ACTOR,entry['id'],entry['version'],{'event':{'start':event_day+'T23:59'}})
     await publish(db,event)
     base=themes.built_in()['event-page']
     package=dumps({**base,'pages':{**base['pages'],'entry':base['pages']['entry']+'<span data-past="{{#entry.event.is_past}}true{{/entry.event.is_past}}{{^entry.event.is_past}}false{{/entry.event.is_past}}"></span>'}})
     async def fetcher(url):
         return Response(200,json={'themes':[{'name':'event-page','package':{'url':'https://catalog.example/look.json','sha256':artifacts.digest(package)}}]}) if url==themes.CATALOG_URL else Response(200,text=package)
     await themes.install(db,'event-page',ACTOR,fetcher)
-    current=datetime.fromisoformat('2026-11-02T04:59:30+00:00')
+    current=midnight-timedelta(seconds=30)
     original=site.live_view
     async def clocked(*args,**kwargs):
         view=await original(*args,**kwargs)
@@ -452,7 +466,7 @@ async def test_af_prebuild_local_midnight_notice_event(db,http,monkeypatch):
     path='/journal/'+entry['slug']+'/'
     before=await http.get(path)
     assert 'Until midnight only' in before.text and 'data-past="false"' in before.text and await count(db)==1
-    current=datetime.fromisoformat('2026-11-02T05:00:00+00:00')
+    current=midnight
     after=await http.get(path,headers={'If-None-Match':before.headers['etag']})
     assert after.status_code==200 and 'Until midnight only' not in after.text and 'data-past="true"' in after.text
     assert after.headers['etag']!=before.headers['etag'] and await count(db)==1

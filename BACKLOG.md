@@ -222,10 +222,24 @@ crawl, agents.json, ai.txt. No demonstrated consumers for small sites.
   `postgresql://USER@primary:5432,standby:5432/DB?target_session_attrs=read-write`
   (asyncpg >= 0.30, our floor, supports it). The production install was
   switched 2026-12-05. Left: document the form in the install notes.
-- **FLEET-1** OPEN (found 2026-11-30, owner): an operator's status site
-  run on this engine drifts out of date against the records it shows.
-  Find what is stale and why (a manual export, a stopped sync, a cache),
-  and make it stay current.
+- **FLEET-1** IN-PROGRESS (found 2026-11-30, owner): an operator's status
+  site run on this engine drifts out of date. Diagnosed 2026-12-05: one
+  assistant publishes by hand, so newer reports are skipped and guide
+  pages stay at their first draft; the CPU failure in CF-30 blocks it from
+  listing the site first. Gap list sent to that assistant. Left: CF-30,
+  then confirm the gaps closed.
+- **SEC-1** OPEN (found 2026-12-05): `npm audit` in cloudflare/ reports
+  19 advisories (1 critical, 10 high), including runtime packages the
+  Worker ships (@modelcontextprotocol/sdk, zod, hono). Triage which reach
+  the deployed Worker, upgrade those with every gate passing, and note
+  dev-only ones.
+- **SEC-2** OPEN (found 2026-12-05, split from SEC-1): the Worker ships
+  @modelcontextprotocol/server 2.0.0 (pinned exactly by agents 0.24.0)
+  with two advisories, fixed in 2.3.0. Getting there means agents 0.35, a
+  breaking change on the sign-in and MCP transport path. Threat model,
+  then upgrade, both with security review. Both advisories are reachable only after sign-in
+  (checked 2026-12-05). Also: an application-side request byte cap is
+  possible on 2.0.0 and is not set today.
 - **OPS-1** OPEN (found 2026-11-07): nothing retires worktrees. Every
   review, test and baseline run made its own (`porchsite-<item>-<role>`,
   about 640 MB each with node_modules and build output). 434 had piled up
