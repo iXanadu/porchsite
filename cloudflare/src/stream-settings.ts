@@ -50,7 +50,8 @@ export function streamApproval(db: D1Database, version: number): D1PreparedState
 export function feedSettingsWrite(db: D1Database, version: number, data: Data): D1PreparedStatement {
   const streams = data.streams.filter((stream: Data) => stream.feed_full_content).map((stream: Data) => stream.id);
   return db.prepare(`INSERT INTO site_feed_settings (version, streams)
-    SELECT version, ? FROM items WHERE id = 'site' AND version = ? AND changes() = 1`)
+    SELECT version, ? FROM items WHERE id = 'site' AND version = ? AND changes() = 1
+    ON CONFLICT(version) DO UPDATE SET streams = excluded.streams`)
     .bind(JSON.stringify(streams), version);
 }
 export function feedSettingsApproval(db: D1Database, version: number): D1PreparedStatement {

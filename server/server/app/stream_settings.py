@@ -100,8 +100,11 @@ async def stream_write(db, version, data):
         version,
         dumps(settings),
     )
-    await db.execute("INSERT INTO site_feed_settings (version, streams) VALUES ($1, $2)",
-                     version, dumps(enabled))
+    await db.execute(
+        "INSERT INTO site_feed_settings (version, streams) VALUES ($1, $2)"
+        " ON CONFLICT(version) DO UPDATE SET streams=excluded.streams",
+        version, dumps(enabled),
+    )
 
 
 async def stream_approval(db, version):
