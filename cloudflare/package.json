@@ -25,12 +25,12 @@
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "1.10.3",
-    "@cloudflare/workers-types": "5.20261006.1",
+    "@cloudflare/workers-types": "5.20261201.1",
     "@types/markdown-it": "14.1.2",
     "markdown-it": "14.3.3",
     "playwright-core": "^1.56.1",
     "typescript": "7.0.2",
     "vitest": "4.1.12",
-    "wrangler": "4.151.1"
+    "wrangler": "4.171.0"
   }
 }
