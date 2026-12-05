@@ -47,6 +47,10 @@ if(previousResults.length) {
 }
 const selected = options.looks?.split(',') ?? readdirSync(join(repo, 'themes')).filter(n => existsSync(join(repo, 'themes', n, 'sample.json'))).sort();
 const wanted = options.cases?.split(',');
+const entryCount = options.entries === undefined ? undefined : Number(options.entries);
+if (entryCount !== undefined && (!Number.isInteger(entryCount) || entryCount < 1 || entryCount > 500))
+  throw new Error('--entries must be an integer from 1 to 500');
+const metadataTools = new Set(['pages_list', 'search']);
 const repeats = Number(options.repeats ?? 3);
 const requestsPerProfile=Number(options['requests-per-profile']??1);
 const warmupRequests=Number(options['warmup-requests']??1);
@@ -55,7 +59,7 @@ if(!Number.isInteger(requestsPerProfile)||requestsPerProfile<1||requestsPerProfi
 const modes = options.modes?.split(',') ?? ['cold', 'warm'];
 if (!Number.isInteger(repeats) || repeats < 1 || modes.some(m=>!['cold','warm'].includes(m))) throw new Error('Invalid repeats or modes');
 if(requestsPerProfile>1&&modes.some(mode=>mode!=='warm'))throw new Error('Grouped profiles require warm mode');
-const matrix={looks:selected,cases:wanted??null,repeats,modes,requestsPerProfile,warmupRequests};
+const matrix={looks:selected,cases:wanted??null,repeats,modes,requestsPerProfile,warmupRequests,entryCount};
 if(previousResults.length&&JSON.stringify(JSON.parse(readFileSync(join(output,'method.json'))).matrix)!==JSON.stringify(matrix)) throw new Error('Resume requires the identical requested matrix');
 writeFileSync(join(output,'method.json'),JSON.stringify({revision,...sourceState,harnessSha256,release,minify,matrix,startingLoad,node:process.version,cold:'First HTTP request after Wrangler inspector readiness; fresh process per measured cold request; eager startup before attachment excluded',warm:`${warmupRequests} unmeasured same-case requests, then measured requests; storage reset before each profile`,requestsPerProfile,warmupRequests,samplingIntervalUs:100,active:'sum timeDeltas except (idle), includes (program) and GC',outbound:'deterministic local fixtures; no network upstream measurements',authentication:'assistant-key bearer for MCP; hashed owner-session cookie for review',build:repo},null,2));
 const token = `psk_${randomBytes(24).toString('base64url')}`, session = randomBytes(32).toString('base64url');
@@ -76,6 +80,7 @@ const smallPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0
 const paddedPng = (size, variant=0) => { const b=Buffer.alloc(size);smallPng.copy(b);b[b.length-1]=variant;return b.toString('base64'); };
 const largeImage = paddedPng(8*1024*1024), batchImages = Array.from({length:8},(_,i)=>paddedPng(1024*1024,i));
 const sizeImages=[0.5,1,2,4].map(mib=>({mib,data:paddedPng(mib*1024*1024)}));
+const hasMetadataTools = /pages_list: toolSchema/.test(readFileSync(join(cf,'src/mcp.ts'),'utf8'));
 const hasDeepCheck = /deep: z\.boolean/.test(readFileSync(join(cf,'src/mcp.ts'),'utf8'));
 const hasBatch = /images: z\.array/.test(readFileSync(join(cf,'src/mcp.ts'),'utf8'));
 const hasStateSelection = /ids: z\.array/.test(readFileSync(join(cf,'src/mcp.ts'),'utf8')) && /full: z\.boolean/.test(readFileSync(join(cf,'src/mcp.ts'),'utf8'));
@@ -190,6 +195,20 @@ async function connect() {
 }
 function seed(look,c={}) {
   const sample = JSON.parse(readFileSync(join(repo, 'themes', look, 'sample.json')));
+  if (entryCount !== undefined) {
+    const entry = sample.items.find(item => item.kind === 'entry' && !item.data.external_url);
+    if (!entry) throw new Error('The fixture look needs a local sample entry');
+    sample.items = sample.items.filter(item => item.kind !== 'entry');
+    for (let i = 0; i < entryCount; i++) {
+      const label = String(i + 1).padStart(4, '0');
+      sample.items.push({
+        kind: 'entry',
+        slug: 'fixture-' + label,
+        data: { ...entry.data, title: 'Field notes ' + label,
+          body: entry.data.body + '\n\nA fixture field note, printed as **Markdown**.' },
+      });
+    }
+  }
   const rows = [{ id: 'site', kind: 'site', slug: null, data: validate('site',{...sample.site,theme:look}) }, ...sample.items.map((item, i) => ({ id: `${PREFIX[item.kind]}_${i.toString(16).padStart(8, '0')}`, kind: item.kind, slug: item.kind === 'entry' ? item.slug ?? `item-${i}` : null, data: validate(item.kind,item.data) }))];
   if(rows[0].data.theme!==look) throw new Error('Fixture renderer does not match selected look');
   let commands = tables.map(t => `DELETE FROM "${t}";`).join('\n');
@@ -239,6 +258,7 @@ function casesFor({ sample, rows }) {
     {...get('public:authorize',()=>'/authorize?'+new URLSearchParams({client_id:oauthClientId,redirect_uri:'https://client.example/callback',response_type:'code',scope:'site:draft',code_challenge:'A'.repeat(43),code_challenge_method:'S256',state:'fixture'})),owner:true},get('public:media',`/media/${hash(smallPng).slice(0,32)}.png`),
     ...['','/import','/cards.json','/passkeys','/assistants','/stats','/history','/history/1','/write','/write/new',`/write/${entry.id}`,`/write/${entry.id}/preview`,'/fixture_approval','/fixture_approval/preview/',`/fixture_approval/preview${path}`,`/fixture_approval/preview/${stream.path||stream.id}/`,`/fixture_approval/preview/${stream.path||stream.id}/tags/${entry.data.tags?.[0]??'fixture'}/`].map(p=>get(`review:${p||'index'}`,`/review${p}`, p===`/fixture_approval/preview${path}`&&entry.data.external_url?302:200)),
     { name:'mcp:initialize',method:'initialize',params:{protocolVersion:'2025-06-18',capabilities:{},clientInfo:{name:'local-cpu-fixture',version:'1.0'}},status:200 },{ name:'mcp:tools/list', method:'tools/list',status:200 },
+    ...(hasMetadataTools?[...(entry.data.external_url?[]:[tool('page_get',{path})]),tool('pages_list'),tool('search',{query:entryCount===undefined?entry.data.title:'field notes'})]:[]),
     tool('site_state'),...(hasStateSelection?[tool('site_state',{full:true},':full'),tool('site_state',{ids:['site']},':ids')]:[]),tool('approval_status'),tool('site_check'),...(hasDeepCheck?[tool('site_check',{deep:true},':deep')]:[]),tool('site_stats'),tool('theme_list'),tool('theme_needs'),
     tool('item_create',{kind:'note',data:{text:'Fixture note',date:'2026-10-10'}}),tool('item_update',{id:'site',version:2,data:{tagline:'Profile fixture'}}),tool('item_remove',{id:entry.id,version:1}),tool('item_history',{id:entry.id}),tool('item_rollback',{id:'site',to_version:1,version:2}),tool('photo_upload_link'),tool('image_add',{data:png}),...sizeImages.map(({mib,data})=>tool('image_add',{data},`:${mib}MiB`)),tool('image_add',{data:largeImage},':8MiB'),...(hasBatch?[tool('image_add',{images:batchImages},':batch8MiB')]:[]),tool('approval_request',{ids:['site']}),
     // Status and theme creation/submission/install need per-case preparation.
@@ -261,6 +281,11 @@ async function request(c) {
   if(c.name==='public:media'&&!responseBytes.equals(smallPng)) throw new Error('Published media bytes differ from fixture');
   let toolError = false, toolNames;
   if (c.tool||c.method) { const rpc=JSON.parse(body); if(rpc.error) throw new Error(JSON.stringify(rpc.error)); toolError=!!rpc.result?.isError; if(toolError||!rpc.result) throw new Error(`${c.name}: ${body.slice(0,1200)}`); }
+  if (entryCount !== undefined && metadataTools.has(c.tool)) {
+    const {pages, results, next_cursor} = JSON.parse(JSON.parse(body).result.content[0].text);
+    if ((pages ?? results).length !== Math.min(entryCount, 20) || (entryCount > 20 && !next_cursor))
+      throw new Error('Benchmark did not exercise the expected metadata page');
+  }
   if(c.method==='tools/list') toolNames=JSON.parse(body).result.tools.map(t=>t.name);
   return { status:r.status,bytes:responseBytes.length,wallMs,toolError,...(toolNames?{toolNames}:{}) };
 }
@@ -292,7 +317,9 @@ try {
     const selectedCases=casesFor(fixture).filter(c=>!wanted||wanted.some(w=>c.name===w||c.tool===w));
     if(!selectedCases.length) throw new Error(`No matching cases for ${look}`);
     for(const c of selectedCases) {
-      if((requestsPerProfile>1||warmupRequests>1)&&(c.tool||c.method||!c.name.startsWith('public:')))throw new Error('Grouped profiles support read-only public GETs only');
+      if ((requestsPerProfile > 1 || warmupRequests > 1) && !metadataTools.has(c.tool) &&
+          (c.tool || c.method || !c.name.startsWith('public:')))
+        throw new Error('Grouped profiles support public GETs and published metadata tools only');
       for(const mode of modes) {
         if(pauseRequested) break measurements;
         if(Array.from({length:repeats},(_,n)=>completed(look,c,mode,n)).every(Boolean)) continue;

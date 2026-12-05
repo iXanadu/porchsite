@@ -5522,8 +5522,8 @@ the live version. A missing private site item does not reveal drafts.
 | Tool | Inputs and result |
 | --- | --- |
 | `page_get(path)` | A same-site published page, `{path, canonical_url, title, date?, tags, markdown}`. Markdown is the same title/date/tags/visible body as its reader HTML, using AF-3's mechanical converter and wrappers. |
-| `pages_list(stream?, tag?, since?, cursor?, limit?)` | `{pages:[{path,title,changed_at}], next_cursor}` over published local entry pages, plus home and enabled archives when no entry filter is supplied. No external entry URL is fetched or treated as a local page. |
-| `search(query, cursor?, limit?)` | `{results:[{path,title,excerpt}], next_cursor}` from the same authorized published corpus; substring terms must all match title or visible text, case-insensitively, with no stemming/ranking claim. Excerpts are at most 240 Unicode scalar values of owner text. |
+| `pages_list(stream?, tag?, since?, cursor?, limit?)` | `{pages:[{path,title,changed_at}], next_cursor}` over approved titles and publication times for local entry pages, plus home and enabled archives when no entry filter is supplied. No external entry URL is fetched or treated as a local page. |
+| `search(query, cursor?, limit?)` | `{results:[{path,title,excerpt}], next_cursor}` from the same authorized published corpus; substring terms must all match approved title, summary, tags or stream label, case-insensitively. Use page_get for the full reader text. Excerpts are at most 240 Unicode scalar values of a matched field. |
 | `site_state(full?, ids?, guide?)` with a published-read key | A restricted `{scope:"published_read", site:{title}, pages:[{path,title,changed_at}], next_cursor, guide?}` using the bounded listing below. `full:true` or `ids` is refused before any draft lookup; it never invokes the writer state loader. The fixed guide is the restricted read guide, with the existing guide-reuse contract. |
 | `site_check(deep?)` with a published-read key | The existing quick/deep result shape over the live approved graph only; missing draft targets are ordinary missing published links. Existing crawl limits and incomplete-crawl reporting apply. No live mutation, remote fetch, drafts or owner routes. |
 
@@ -5548,6 +5548,19 @@ locale, database collation or score. `stream` and `tag` have the existing
 published route grammar. `since` is an RFC3339 UTC timestamp and selects
 `changed_at > since`; timestamps are facts, not access grants.
 
+Use the approved site, combined archive, stream and tag labels as titles for
+their respective pages. Entry titles and search fields come from the same
+approved fields as feed entries and archive cards. A home page matches its
+site title. An archive matches its own label or the fields of one of the
+entries it lists, including external entries listed on that archive. No
+search crosses from one entry to another to satisfy all terms. For an entry
+match, use the first field that matches any term, in title, summary, stored
+tag and stream-label order. An archive label takes precedence over an entry
+match, then the first matching member in canonical path order breaks ties.
+Private sites use these same projections after authorization. Do not read
+rendered HTML, entry bodies, theme display fields or drafts for metadata
+search or listing. No index is stored.
+
 For an entry, `changed_at` is the maximum existing UTC `published_at` of its
 live version and live site dependencies, plus the active installed theme's
 `installed_at` when present. For home/archive/tag listings use the maximum
@@ -5558,8 +5571,9 @@ the authoritative representation-change check (media metadata repairs need
 not invent publication timestamps).
 
 Pagination uses a versioned base64url JSON cursor containing last path,
-query/filter digest and a digest of the current reader-visible listing and
-search corpus (not hidden raw rows). Cap encoded
+query/filter digest and a digest of the approved listing metadata and
+search fields. Recognize a valid, same-principal, same-filter cursor from the
+rendered-corpus version as stale. Cap encoded
 cursor input at 2048 bytes; parse strictly. Bind it to the current principal
 id and scope with an engine-computed digest. A cursor never authorizes a
 read, contains a credential, or bypasses fresh filtering. If the published
@@ -5570,21 +5584,17 @@ an unmarked partial answer. No private cursor or body is persisted by the
 engine. Restricted `site_state` uses the same default 20-row bound and cursor
 as a first `pages_list` call; callers use `pages_list` for continuation.
 
-Each result is rendered from one reader snapshot. Recheck its visible
-publication/theme dependencies before returning. A supplied cursor remains
-strict: a changed corpus or display-clock minute returns `cursor_stale`.
-Without a supplied cursor, `site_state`, `pages_list` and `search` discard a
-changed snapshot/corpus and rebuild once, including all filtering, rendering,
-generation and next-cursor creation. Never return a mixed-clock corpus or a
-cursor from the discarded attempt. A second change returns `content_changed`,
-not `cursor_stale`. A single-page read likewise retries one changed snapshot,
-then refuses with `content_changed` if it changes again. Paired
-`ag_read_cursorless_restart` cases inject a minute crossing mid-build, prove
-one successful complete restart, strict supplied-cursor refusal, and bounded
-failure under repeated changes; publication/removal and revocation protections
-remain strict. Revocation is still rechecked by the outer tool boundary
-immediately before protected return. These checks do not store a private body
-or extend authorization across requests.
+Each metadata result uses one approved snapshot. Recheck its publication
+and theme dependencies before returning. Do not bind metadata to the display
+clock. If a supplied cursor's snapshot changes during the request, return
+`cursor_stale`. Without a cursor, discard the changed snapshot and repeat
+once, including the filtering and next-cursor generation. A second
+change returns `content_changed`. For `page_get`, keep the reader HTML
+projection and its display-clock check. A minute crossing or changed
+dependencies discard the projection and retry once, then return
+`content_changed` if it changes again. The outer tool boundary still rechecks
+revocation immediately before protected return. The checks store no body and
+extend no authorization across requests.
 
 ### AG-4 and AG-5: HTTP Markdown and the private map
 

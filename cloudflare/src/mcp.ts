@@ -218,7 +218,7 @@ export const TOOL_DEFINITIONS = {
     },
   page_get: {description:'Read one approved local page as Markdown and visible title/date/tags. Use a same-site absolute path or its index.md copy; no drafts, owner routes, media or external fetch.',inputSchema:INPUT_SCHEMAS.page_get,annotations:{readOnlyHint:true}},
   pages_list: {description:'List approved local entry pages, plus home and enabled archives without entry filters. Default 20, maximum 50; continue with next_cursor. A stale cursor requires a fresh first page.',inputSchema:INPUT_SCHEMAS.pages_list,annotations:{readOnlyHint:true}},
-  search: {description:'Search approved page titles and visible text with whitespace-separated AND terms, NFC then lowercase, without ranking claims. Query is 1 to 200 Unicode scalar values after trimming. Default 20, maximum 50; excerpts are at most 240 scalar values.',inputSchema:INPUT_SCHEMAS.search,annotations:{readOnlyHint:true}},
+  search: {description:'Search approved titles, summaries, tags and stream labels with whitespace-separated AND terms, NFC then lowercase. Use page_get for full page text. Query is 1 to 200 Unicode scalar values after trimming. Default 20, maximum 50; excerpts are at most 240 scalar values.',inputSchema:INPUT_SCHEMAS.search,annotations:{readOnlyHint:true}},
   item_create: {
       description: `Create an item; nothing is public until the owner approves. Kinds: ${Object.entries(KIND_GUIDE)
         .map(([k, v]) => `${k}: ${v}`)

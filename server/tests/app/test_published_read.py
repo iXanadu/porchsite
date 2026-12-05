@@ -1,4 +1,5 @@
 """AG-B approved-only pages, cursors and visible timestamps; paired with Worker."""
+import base64
 from datetime import UTC, datetime
 import json
 from pathlib import Path
@@ -26,7 +27,7 @@ async def fixture(db, n=3):
     await publish(db, one)
     entries = []
     for i in range(n):
-        entry = await content.create_item(db, ACTOR, 'entry', {'title': 'Page '+str(i), 'date': '2026-10-17', 'stream': 'two' if i%2 else 'one', 'tags': ['other' if i%2 else 'report'], 'body': 'Café woodwork. '+'🦊'*260 if i == 0 else 'Published text '+str(i)}, None)
+        entry = await content.create_item(db, ACTOR, 'entry', {'title': 'Page '+str(i), 'date': '2026-10-17', 'stream': 'two' if i%2 else 'one', 'tags': ['other' if i%2 else 'report'], 'summary': 'Café woodwork. '+'🦊'*260 if i == 0 else '', 'body': 'Café woodwork. '+'🦊'*260 if i == 0 else 'Published text '+str(i)}, None)
         await publish(db, entry)
         entries.append(entry)
     made = await read.create(db, 'Reader')
@@ -68,6 +69,10 @@ async def test_ag_read_tools_live_only(db, http, fallback):
     await publish(db, hidden)
     _, _, got = await call(http, made['token'], 'page_get', {'path': path}, fallback)
     assert 'Café woodwork' in got['markdown']
+    _, _, private_list = await call(http, made['token'], 'pages_list', {'stream': 'one'}, fallback)
+    _, _, private_search = await call(http, made['token'], 'search', {'query': 'woodwork report one'}, fallback)
+    assert any(row['path'] == path for row in private_list['pages'])
+    assert any(row['path'] == path for row in private_search['results'])
     # Slice C replaces B's no-HTTP checkpoint with published reader HTML only.
     private_html = await http.get(path, headers={'Authorization': 'Bearer '+made['token'], 'If-None-Match': '*'})
     assert private_html.status_code == 200 and 'Café woodwork' in private_html.text
@@ -93,7 +98,14 @@ async def test_ag_read_cursor(db):
         with pytest.raises(ApiError) as error:
             await published.pages_list(db, args, props)
         assert error.value.code == 'invalid'
-    staged = await content.update_item(db, ACTOR, entries[0]['id'], entries[0]['version'], {'body': 'Unapproved cursor change'})
+    payload = first['next_cursor'][4:]
+    old = json.loads(base64.urlsafe_b64decode(payload+'='*((-len(payload))%4)))
+    old['v'] = 1
+    legacy = 'ag2_'+base64.urlsafe_b64encode(json.dumps(old,separators=(',',':')).encode()).decode().rstrip('=')
+    with pytest.raises(ApiError) as error:
+        await published.pages_list(db, {'cursor': legacy}, principal)
+    assert error.value.code == 'cursor_stale'
+    staged = await content.update_item(db, ACTOR, entries[0]['id'], entries[0]['version'], {'summary': 'Unapproved cursor change'})
     assert (await published.pages_list(db, {}, principal))['next_cursor'] == first['next_cursor']
     hidden = await content.create_item(db, ACTOR, 'card', {'name': 'Invisible cursor input', 'description': 'Private fixture description', 'visibility': 'private'}, None)
     await publish(db, hidden)
@@ -182,10 +194,12 @@ async def test_ag_read_since(db, monkeypatch):
             await published.pages_list(db, {'since':since}, principal)
         assert error.value.code == 'invalid'
 
-@pytest.mark.parametrize('name', ['page_get','pages_list','search'])
+@pytest.mark.parametrize('name', ['page_get', 'pages_list', 'search'])
 async def test_ag_read_publication_race(db, monkeypatch, name):
     _, entries, _, principal = await fixture(db)
-    original, calls = site.live_view, 0
+    target, method = (site, 'live_view') if name == 'page_get' else (published, '_metadata')
+    original, calls = getattr(target, method), 0
+
     async def changing(*args, **kwargs):
         nonlocal calls
         value = await original(*args, **kwargs)
@@ -193,23 +207,25 @@ async def test_ag_read_publication_race(db, monkeypatch, name):
         if calls == 1:
             await db.execute('DELETE FROM live WHERE item_id=$1', entries[0]['id'])
         return value
-    monkeypatch.setattr(site, 'live_view', changing)
-    handler = {'page_get':published.page_get,'pages_list':published.pages_list,'search':published.search}[name]
-    args = {'path':'/one/'+entries[0]['slug']+'/'} if name == 'page_get' else {'query':'woodwork'} if name == 'search' else {}
+
+    monkeypatch.setattr(target, method, changing)
+    handler = getattr(published, name)
+    path = '/one/'+entries[0]['slug']+'/'
     if name == 'page_get':
         with pytest.raises(ApiError) as error:
-            await handler(db, args, principal)
+            await handler(db, {'path': path}, principal)
         assert error.value.code == 'not_found'
     else:
-        result = await handler(db, args, principal)
-        assert '/one/'+entries[0]['slug']+'/' not in json.dumps(result)
+        result = await handler(db, {'query': 'woodwork'} if name == 'search' else {}, principal)
+        assert path not in json.dumps(result)
         assert 'Café' not in json.dumps(result, ensure_ascii=False)
         assert calls == 4
 
-@pytest.mark.parametrize('name', ['site_state','pages_list','search','page_get'])
-async def test_ag_read_cursorless_restart(db, monkeypatch, name):
+
+async def test_page_get_retries_across_display_minute(db, monkeypatch):
     _, entries, _, principal = await fixture(db)
     original, calls = site.live_view, 0
+
     async def crossing(*args, **kwargs):
         nonlocal calls
         value = await original(*args, **kwargs)
@@ -217,18 +233,17 @@ async def test_ag_read_cursorless_restart(db, monkeypatch, name):
         if calls == 2:
             monkeypatch.setattr(published, '_clock', lambda: datetime(2026,10,17,12,1,tzinfo=UTC))
         return value
-    monkeypatch.setattr(site, 'live_view', crossing)
-    handler = {'site_state':published.state,'pages_list':published.pages_list,'search':published.search,'page_get':published.page_get}[name]
-    args = {'query':'woodwork'} if name == 'search' else {'path':'/one/'+entries[0]['slug']+'/'} if name == 'page_get' else {}
-    result = await handler(db, args, principal)
-    assert calls == 4
-    assert ('Café' if name == 'page_get' else '/one/'+entries[0]['slug']+'/') in json.dumps(result, ensure_ascii=False)
 
-async def test_ag_read_supplied_cursor_clock_boundary(db, monkeypatch):
+    monkeypatch.setattr(site, 'live_view', crossing)
+    result = await published.page_get(db, {'path': '/one/'+entries[0]['slug']+'/'}, principal)
+    assert calls == 4 and 'Café' in result['markdown']
+
+
+async def test_metadata_cursor_ignores_display_minute(db, monkeypatch):
     _, _, _, principal = await fixture(db)
-    first = await published.pages_list(db, {'limit':1}, principal)
-    assert first['next_cursor']
-    original, calls = site.live_view, 0
+    first = await published.pages_list(db, {'limit': 1}, principal)
+    original, calls = published._metadata, 0
+
     async def crossing(*args, **kwargs):
         nonlocal calls
         value = await original(*args, **kwargs)
@@ -236,14 +251,16 @@ async def test_ag_read_supplied_cursor_clock_boundary(db, monkeypatch):
         if calls == 2:
             monkeypatch.setattr(published, '_clock', lambda: datetime(2026,10,17,12,1,tzinfo=UTC))
         return value
-    monkeypatch.setattr(site, 'live_view', crossing)
-    with pytest.raises(ApiError) as error:
-        await published.pages_list(db, {'limit':1,'cursor':first['next_cursor']}, principal)
-    assert error.value.code == 'cursor_stale' and calls == 2
 
-async def test_ag_read_repeated_clock_boundary(db, monkeypatch):
-    _, _, _, principal = await fixture(db)
+    monkeypatch.setattr(published, '_metadata', crossing)
+    following = await published.pages_list(db, {'limit': 1, 'cursor': first['next_cursor']}, principal)
+    assert len(following['pages']) == 1 and following['pages'][0]['path'] != first['pages'][0]['path']
+
+
+async def test_page_get_refuses_after_two_display_minute_changes(db, monkeypatch):
+    _, entries, _, principal = await fixture(db)
     original, calls = site.live_view, 0
+
     async def crossing(*args, **kwargs):
         nonlocal calls
         value = await original(*args, **kwargs)
@@ -252,7 +269,36 @@ async def test_ag_read_repeated_clock_boundary(db, monkeypatch):
             minute = calls//2
             monkeypatch.setattr(published, '_clock', lambda: datetime(2026,10,17,12,minute,tzinfo=UTC))
         return value
+
     monkeypatch.setattr(site, 'live_view', crossing)
     with pytest.raises(ApiError) as error:
-        await published.pages_list(db, {}, principal)
+        await published.page_get(db, {'path': '/one/'+entries[0]['slug']+'/'}, principal)
     assert error.value.code == 'content_changed' and calls == 4
+
+
+async def test_metadata_search_uses_feed_fields_when_look_hides_entry_field(db, http):
+    one, _, made, _ = await fixture(db)
+    await publish(db, await content.update_item(db, ACTOR, 'site', one['version'], {'theme': 'playbook'}))
+    entry = await content.create_item(db, ACTOR, 'entry', {
+        'title': 'Approved fixture', 'summary': 'Published summary', 'date': '2026-10-17',
+        'stream': 'one', 'tags': ['sample'], 'body': 'BODY_ONLY_CANARY',
+        'stats': [{'label': 'OMITTED_STAT_CANARY', 'value': '42'}],
+    }, None)
+    await publish(db, entry)
+    path = '/one/'+entry['slug']+'/'
+    html = (await http.get(path)).text
+    feed = (await http.get('/one/feed.xml')).text
+    assert 'BODY_ONLY_CANARY' in html and 'OMITTED_STAT_CANARY' not in html
+    assert 'Published summary' in feed
+    for term in ['OMITTED_STAT_CANARY', 'BODY_ONLY_CANARY']:
+        assert term not in feed
+        _, _, result = await call(http, made['token'], 'search', {'query': term})
+        assert result['results'] == []
+    _, _, result = await call(http, made['token'], 'search', {'query': 'published sample one'})
+    assert next(row for row in result['results'] if row['path'] == path) == {
+        'path': path, 'title': 'Approved fixture', 'excerpt': 'Published summary',
+    }
+    assert [row['path'] for row in result['results']] == sorted(['/archive/', '/one/', path, '/one/tags/sample/'])
+    _, _, listing = await call(http, made['token'], 'pages_list', {'stream': 'one', 'tag': 'sample'})
+    assert len(listing['pages']) == 1 and listing['pages'][0]['path'] == path
+    assert set(listing['pages'][0]) == {'path', 'title', 'changed_at'}

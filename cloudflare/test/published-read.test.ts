@@ -6,6 +6,7 @@ import * as content from '../src/content';
 import * as approvals from '../src/approvals';
 import * as published from '../src/published-read';
 import * as site from '../src/site';
+import * as revision from '../src/content-revision';
 import worker from '../src/index';
 import {handle} from '../src/routes';
 import {BLANK} from '../src/privacy';
@@ -26,7 +27,7 @@ async function publish(item:content.Item){await approvals.publishNow(db,[{id:ite
 async function fixture(n=3){
  const one=await content.createItem(db,actor,'site',{title:'Reader site',theme:'personal-homepage',archive:{enabled:true,title:'All entries'},streams:[{id:'one',title:'One'},{id:'two',title:'Two'}]},undefined);await publish(one);
  const entries:content.Item[]=[];
- for(let i=0;i<n;i++){const entry=await content.createItem(db,actor,'entry',{title:'Page '+i,date:'2026-10-17',stream:i%2?'two':'one',tags:[i%2?'other':'report'],body:i===0?'Café woodwork. '+ '🦊'.repeat(260):'Published text '+i},undefined);await publish(entry);entries.push(entry);}
+ for(let i=0;i<n;i++){const entry=await content.createItem(db,actor,'entry',{title:'Page '+i,date:'2026-10-17',stream:i%2?'two':'one',tags:[i%2?'other':'report'],summary:i===0?'Café woodwork. '+'🦊'.repeat(260):'',body:i===0?'Café woodwork. '+ '🦊'.repeat(260):'Published text '+i},undefined);await publish(entry);entries.push(entry);}
  const made=await read.create(db,'Reader'),principal={...await read.lookup(db,made.token),origin};return {one,entries,made,principal};
 }
 async function rpc(token:string,name:string,args:any={},fallback=false){
@@ -48,6 +49,8 @@ it.each([false,true])('ag_read_tools_live_only: all transports and writer catalo
  expect(await published.pagesList(db,{stream:'missing'},principal)).toEqual({pages:[],next_cursor:null});expect(await published.pagesList(db,{tag:'missing'},principal)).toEqual({pages:[],next_cursor:null});
  const hidden=await content.updateItem(db,actor,'site',one.version,{private:true});await publish(hidden);
  expect((await rpc(made.token,'page_get',{path},fallback)).value.markdown).toContain('Café woodwork');
+ expect((await rpc(made.token,'pages_list',{stream:'one'},fallback)).value.pages.some((row:any)=>row.path===path)).toBe(true);
+ expect((await rpc(made.token,'search',{query:'woodwork report one'},fallback)).value.results.some((row:any)=>row.path===path)).toBe(true);
  // Slice C replaces B's no-HTTP checkpoint with published reader HTML only.
  const privateHTML=await handle(new Request(origin+path,{headers:{Authorization:'Bearer '+made.token,'If-None-Match':'*'}}),e);expect(privateHTML.status).toBe(200);expect(await privateHTML.text()).toContain('Café woodwork');expect(privateHTML.headers.get('Cache-Control')).toBe('private, no-store, no-transform');for(const name of ['ETag','Last-Modified','Content-Signal'])expect(privateHTML.headers.has(name)).toBe(false);
  for(const headers of ([{},{Authorization:'Bearer psk_unknown'}] as Record<string,string>[])){const denied=await handle(new Request(origin+path,{headers}),e);expect(denied.status).toBe(404);expect(await denied.text()).not.toContain('Café woodwork');}
@@ -58,7 +61,11 @@ it('ag_read_cursor: bounded continuation binds principal, scope, filters and cur
  const next=await published.pagesList(db,{cursor:first.next_cursor},principal);const paths=[...first.pages,...next.pages].map(p=>p.path);expect(new Set(paths).size).toBe(paths.length);expect(paths).toEqual([...paths].sort());expect(next.next_cursor).toBeNull();
  const other=await read.create(db,'Other'),foreign={...await read.lookup(db,other.token),origin};
  for(const [args,props] of [[{cursor:first.next_cursor},foreign],[{cursor:first.next_cursor,tag:'report'},principal],[{cursor:first.next_cursor},{client:'writer',clientId:'writer',origin}]] as any[])await expect(published.pagesList(db,args,props)).rejects.toMatchObject({code:'invalid'});
- const staged=await content.updateItem(db,actor,entries[0].id,entries[0].version,{body:'Unapproved cursor change'});expect((await published.pagesList(db,{},principal)).next_cursor).toBe(first.next_cursor);
+ const legacy=JSON.parse(atob(first.next_cursor!.slice(4).replace(/-/g,'+').replace(/_/g,'/')));
+ legacy.v=1;
+ const old='ag2_'+btoa(JSON.stringify(legacy)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+ await expect(published.pagesList(db,{cursor:old},principal)).rejects.toMatchObject({code:'cursor_stale'});
+ const staged=await content.updateItem(db,actor,entries[0].id,entries[0].version,{summary:'Unapproved cursor change'});expect((await published.pagesList(db,{},principal)).next_cursor).toBe(first.next_cursor);
  const hidden=await content.createItem(db,actor,'card',{name:'Invisible cursor input',description:'Private fixture description',visibility:'private'},undefined);await publish(hidden);expect((await published.pagesList(db,{},principal)).next_cursor).toBe(first.next_cursor);
  await publish(staged);await expect(published.pagesList(db,{cursor:first.next_cursor},principal)).rejects.toMatchObject({code:'cursor_stale'});
 });
@@ -94,25 +101,63 @@ it('ag_read_since: strict UTC timestamps compare fractions and filter only local
 });
 
 it.each(['page_get','pages_list','search'])('ag_read_publication_race %s never returns a just-unpublished body',async(name)=>{
+ const {entries,principal}=await fixture();
+ const remove=()=>db.prepare('DELETE FROM live WHERE item_id=?').bind(entries[0].id).run();
+ if(name==='page_get'){
+  const original=site.liveView;
+  vi.spyOn(site,'liveView').mockImplementationOnce(async(...args)=>{const value=await original(...args);await remove();return value;});
+  await expect(published.pageGet(db,{path:'/one/'+entries[0].slug+'/'},principal)).rejects.toMatchObject({code:'not_found'});
+ }else{
+  const original=revision.readRevision;
+  const recheck=vi.spyOn(revision,'readRevision').mockImplementationOnce(async(...args)=>{await remove();return original(...args);});
+  const result=await (name==='pages_list'?published.pagesList(db,{},principal):published.search(db,{query:'woodwork'},principal));
+  expect(JSON.stringify(result)).not.toContain('/one/'+entries[0].slug+'/');
+  expect(JSON.stringify(result)).not.toContain('Café');
+  expect(recheck).toHaveBeenCalledTimes(2);
+ }
+});
+it('page_get retries when the display minute changes',async()=>{
  const {entries,principal}=await fixture(),original=site.liveView;let calls=0;
- vi.spyOn(site,'liveView').mockImplementation(async(...args:Parameters<typeof site.liveView>)=>{const value=await original(...args);if(++calls===1)await db.prepare('DELETE FROM live WHERE item_id=?').bind(entries[0].id).run();return value;});
- const reading=name==='page_get'?published.pageGet(db,{path:'/one/'+entries[0].slug+'/'},principal):name==='pages_list'?published.pagesList(db,{},principal):published.search(db,{query:'woodwork'},principal);
- if(name==='page_get')await expect(reading).rejects.toMatchObject({code:'not_found'});
- else{const result=await reading;expect(JSON.stringify(result)).not.toContain('/one/'+entries[0].slug+'/');expect(JSON.stringify(result)).not.toContain('Café');expect(calls).toBe(4);}
+ vi.spyOn(site,'liveView').mockImplementation(async(...args)=>{const value=await original(...args);if(++calls===2)vi.setSystemTime(new Date('2026-10-17T12:01:00Z'));return value;});
+ const result=await published.pageGet(db,{path:'/one/'+entries[0].slug+'/'},principal);
+ expect(calls).toBe(4);
+ expect(result.markdown).toContain('Café');
 });
-it.each(['site_state','pages_list','search','page_get'])('ag_read_cursorless_restart: %s rebuilds across a minute',async(name)=>{
+it('metadata cursors are independent of the display minute',async()=>{
+ const {principal}=await fixture(),first=await published.pagesList(db,{limit:1},principal);
+ const original=revision.readRevision;
+ vi.spyOn(revision,'readRevision').mockImplementationOnce(async(...args)=>{vi.setSystemTime(new Date('2026-10-17T12:01:00Z'));return original(...args);});
+ const next=await published.pagesList(db,{limit:1,cursor:first.next_cursor},principal);
+ expect(next.pages).toHaveLength(1);
+ expect(next.pages[0].path).not.toBe(first.pages[0].path);
+});
+it('page_get refuses after two display minute changes',async()=>{
  const {entries,principal}=await fixture(),original=site.liveView;let calls=0;
- vi.spyOn(site,'liveView').mockImplementation(async(...args:Parameters<typeof site.liveView>)=>{const value=await original(...args);if(++calls===2)vi.setSystemTime(new Date('2026-10-17T12:01:00Z'));return value;});
- const result=name==='site_state'?await published.state(db,{},principal):name==='pages_list'?await published.pagesList(db,{},principal):name==='search'?await published.search(db,{query:'woodwork'},principal):await published.pageGet(db,{path:'/one/'+entries[0].slug+'/'},principal);
- expect(calls).toBe(4);expect(JSON.stringify(result)).toContain(name==='page_get'?'Café':'/one/'+entries[0].slug+'/');
+ vi.spyOn(site,'liveView').mockImplementation(async(...args)=>{const value=await original(...args);if(++calls%2===0)vi.setSystemTime(Date.now()+60000);return value;});
+ await expect(published.pageGet(db,{path:'/one/'+entries[0].slug+'/'},principal)).rejects.toMatchObject({code:'content_changed'});
+ expect(calls).toBe(4);
 });
-it('ag_read_cursorless_restart: supplied cursor stays strict across a minute',async()=>{
- const {principal}=await fixture(3),first=await published.pagesList(db,{limit:1},principal),original=site.liveView;let calls=0;expect(first.next_cursor).toBeTruthy();
- vi.spyOn(site,'liveView').mockImplementation(async(...args:Parameters<typeof site.liveView>)=>{const value=await original(...args);if(++calls===2)vi.setSystemTime(new Date('2026-10-17T12:01:00Z'));return value;});
- await expect(published.pagesList(db,{limit:1,cursor:first.next_cursor},principal)).rejects.toMatchObject({code:'cursor_stale'});expect(calls).toBe(2);
-});
-it('ag_read_cursorless_restart: repeated clock races fail bounded with content_changed',async()=>{
- const {principal}=await fixture(),original=site.liveView;let calls=0;
- vi.spyOn(site,'liveView').mockImplementation(async(...args:Parameters<typeof site.liveView>)=>{const value=await original(...args);if(++calls%2===0)vi.setSystemTime(Date.now()+60000);return value;});
- await expect(published.pagesList(db,{},principal)).rejects.toMatchObject({code:'content_changed'});expect(calls).toBe(4);
+it('search and listing use feed fields when the look hides an entry field',async()=>{
+ const {one,made}=await fixture();
+ await publish(await content.updateItem(db,actor,'site',one.version,{theme:'playbook'}));
+ const entry=await content.createItem(db,actor,'entry',{
+  title:'Approved fixture',summary:'Published summary',date:'2026-10-17',stream:'one',tags:['sample'],
+  body:'BODY_ONLY_CANARY',stats:[{label:'OMITTED_STAT_CANARY',value:'42'}],
+ },undefined);
+ await publish(entry);
+ const path='/one/'+entry.slug+'/';
+ const html=await (await handle(new Request(origin+path),e)).text();
+ const feed=await (await handle(new Request(origin+'/one/feed.xml'),e)).text();
+ expect(html).toContain('BODY_ONLY_CANARY');
+ expect(feed).toContain('Published summary');
+ for(const term of ['OMITTED_STAT_CANARY','BODY_ONLY_CANARY']){
+  expect(feed).not.toContain(term);
+  expect((await rpc(made.token,'search',{query:term})).value.results).toEqual([]);
+ }
+ expect(html).not.toContain('OMITTED_STAT_CANARY');
+ const search=(await rpc(made.token,'search',{query:'published sample one'})).value.results;
+ expect(search.find((result:any)=>result.path===path)).toEqual({path,title:'Approved fixture',excerpt:'Published summary'});
+ expect(search.map((result:any)=>result.path)).toEqual(['/archive/','/one/',path,'/one/tags/sample/'].sort());
+ const listing=(await rpc(made.token,'pages_list',{stream:'one',tag:'sample'})).value.pages;
+ expect(listing).toEqual([{path,title:'Approved fixture',changed_at:expect.any(String)}]);
 });

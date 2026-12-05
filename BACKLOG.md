@@ -243,7 +243,7 @@ crawl, agents.json, ai.txt. No demonstrated consumers for small sites.
   site run on this engine drifts out of date. Diagnosed 2026-12-05: one
   assistant publishes by hand, so newer reports are skipped and guide
   pages stay at their first draft; the CPU failure in CF-30 blocks it from
-  listing the site first. Gap list sent to that assistant. Left: CF-30,
+  listing the site first (fixed by CF-30, unreleased). Gap list sent to that assistant. Left: release,
   then confirm the gaps closed.
 - **SEC-1** OPEN (found 2026-12-05): `npm audit` in cloudflare/ reports
   19 advisories (1 critical, 10 high), including runtime packages the
