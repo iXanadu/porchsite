@@ -250,6 +250,12 @@ crawl, agents.json, ai.txt. No demonstrated consumers for small sites.
   Worker ships (@modelcontextprotocol/sdk, zod, hono). Triage which reach
   the deployed Worker, upgrade those with every gate passing, and note
   dev-only ones.
+- **SEC-2** OPEN (found 2026-12-05, split from SEC-1): the Worker ships
+  @modelcontextprotocol/server 2.0.0 (pinned exactly by agents 0.24.0)
+  with two advisories, fixed in 2.3.0. Getting there means agents 0.35, a
+  breaking change on the sign-in and MCP transport path. Threat model,
+  then upgrade, both with security review. Reach before sign-in is checked
+  under SEC-1.
 - **OPS-1** OPEN (found 2026-11-07): nothing retires worktrees. Every
   review, test and baseline run made its own (`porchsite-<item>-<role>`,
   about 640 MB each with node_modules and build output). 434 had piled up
