@@ -261,6 +261,10 @@ crawl, agents.json, ai.txt. No demonstrated consumers for small sites.
   matches a stream's internal title but not the menu label visitors see,
   so searching for the visible label finds nothing. Match the label too,
   both editions.
+- **VAL-1** OPEN (found 2026-12-05, FEED-R1 security review): an entry's
+  external link written protocol-relative (`//host/path`) is accepted as a
+  local path. Treat it as external (or refuse it), both editions. Info
+  level: nothing private leaks and feeds stay valid.
 - **OPS-1** OPEN (found 2026-11-07): nothing retires worktrees. Every
   review, test and baseline run made its own (`porchsite-<item>-<role>`,
   about 640 MB each with node_modules and build output). 434 had piled up
