@@ -217,6 +217,21 @@ crawl, agents.json, ai.txt. No demonstrated consumers for small sites.
   diaries don't crowd the home page.
 
 ## DEGRADING
+- **OPS-2** OPEN (found 2026-11-30): a server-edition install whose
+  database gains a hot standby keeps connecting to the old primary only.
+  No code change: asyncpg >= 0.30 (our floor) takes a multi-host DSN,
+  `postgresql://USER@primary:5432,standby:5432/DB?target_session_attrs=read-write`.
+  Left: set it in that install's environment and restart (a production
+  change, owner's go); add the multi-host form to the server edition's
+  install notes.
+- **CF-30** OPEN (found 2026-12-04): on a free-plan Worker with about 60
+  approved entries, the site MCP tools `search` and `pages_list` fail with
+  Cloudflare error 1102 (CPU limit); `page_get` works. Suspect both load or
+  render every entry per call. Fix: search a plain-text index kept at
+  approve time; page `pages_list` in the database over metadata only;
+  check why archive entries appear under two parent sections; test both
+  tools at 100+ entries under a 10 ms CPU budget. Server edition: same
+  shape in `published_read.py`, port with it.
 - **OPS-1** OPEN (found 2026-11-07): nothing retires worktrees. Every
   review, test and baseline run made its own (`porchsite-<item>-<role>`,
   about 640 MB each with node_modules and build output). 434 had piled up
