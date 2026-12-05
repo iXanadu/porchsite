@@ -239,10 +239,12 @@ crawl, agents.json, ai.txt. No demonstrated consumers for small sites.
   was found that rejects them. One such character in a title or summary
   would make the whole feed unreadable. Prove it with a test first, then
   strip them in both editions.
-- **FLEET-1** OPEN (found 2026-11-30, owner): an operator's status site
-  run on this engine drifts out of date against the records it shows.
-  Find what is stale and why (a manual export, a stopped sync, a cache),
-  and make it stay current.
+- **FLEET-1** IN-PROGRESS (found 2026-11-30, owner): an operator's status
+  site run on this engine drifts out of date. Diagnosed 2026-12-05: one
+  assistant publishes by hand, so newer reports are skipped and guide
+  pages stay at their first draft; the CPU failure in CF-30 blocks it from
+  listing the site first. Gap list sent to that assistant. Left: CF-30,
+  then confirm the gaps closed.
 - **SEC-1** OPEN (found 2026-12-05): `npm audit` in cloudflare/ reports
   19 advisories (1 critical, 10 high), including runtime packages the
   Worker ships (@modelcontextprotocol/sdk, zod, hono). Triage which reach
