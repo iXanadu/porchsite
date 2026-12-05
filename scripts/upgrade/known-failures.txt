@@ -1,8 +1,10 @@
-# Server tests of an earlier release that may fail on a newer schema for a
-# reason that doesn't touch a rollback. scripts/upgrade-check.sh skips a test
-# listed here only when the previous release is the listed one or older (its
-# commit is an ancestor of the listed release's). Keep this list short: each
-# line says why the failure is harmless, and what fixed it going forward.
-#
-# <release id> <pytest node id>  <why>
-2026.10.11-13513a3 tests/app/test_legacy.py::test_an_empty_schema_is_fine  The converter from the older engine (a one-time tool run into a fresh database, not part of serving a site) refused any table it didn't know, so a newer release's kv_cache table looked foreign. A rolled-back site never runs it. Fixed forward: legacy.ensure_empty accepts a newer release's tables when schema_migrations records migrations it doesn't know.
+# Archived test exceptions for upgrade-check. Each reason explains why the test
+# failure does not invalidate rollback. An ancestor entry also applies to older
+# commits in that release's history. An exact entry applies to one release.
+# release|scope|edition|Vitest test name or pytest node id|reason
+2026.10.11-13513a3|ancestor|server|tests/app/test_legacy.py::test_an_empty_schema_is_fine|The converter from the older engine (a one-time tool run into a fresh database, not part of serving a site) refused any table it didn't know, so a newer release's kv_cache table looked foreign. A rolled-back site never runs it. Fixed forward: legacy.ensure_empty accepts a newer release's tables when schema_migrations records migrations it doesn't know.
+2026.10.20-2e7a1a8|exact|cloudflare|preview_oauth: actual owner consent and live grant reach inert copy|The test freezes the Worker in October 2026. KV rejects the resulting November 2026 grant expiry against its live clock. Current tests use a live OAuth clock.
+2026.10.20-2e7a1a8|exact|cloudflare|af_prebuild_clock: DST fallback refreshes displayed hours at the exact minute boundary|The fixed November 1, 2026 boundary has passed. SQLite rejects the expired prepared row against its live clock. Current tests select a future boundary.
+2026.10.20-2e7a1a8|exact|cloudflare|af_prebuild_clock: local midnight expires notice and event output without publishing|The fixed November 2, 2026 boundary has passed. SQLite rejects the expired prepared row against its live clock. Current tests select a future boundary.
+2026.10.20-2e7a1a8|exact|server|tests/app/test_public_artifacts.py::test_af_prebuild_dst_clock|The fixed November 1, 2026 boundary has passed. PostgreSQL rejects the expired prepared row against its live clock. Current tests select a future boundary.
+2026.10.20-2e7a1a8|exact|server|tests/app/test_public_artifacts.py::test_af_prebuild_local_midnight_notice_event|The fixed November 2, 2026 boundary has passed. PostgreSQL rejects the expired prepared row against its live clock. Current tests select a future boundary.
