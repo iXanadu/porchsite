@@ -11,7 +11,8 @@
 #   1. scripts/migration-check.py: every schema change is additive, and the
 #      released migrations are unchanged (append-only since that release).
 #   2. Cloudflare: the previous release's own test suite (a git worktree at
-#      its commit) on a D1 built from the NEW migrations.
+#      its commit) on a D1 built from the NEW migrations, less the known
+#      failures listed in scripts/upgrade/known-failures.txt.
 #   3. Cloudflare: the previous release's archived bundle
 #      (cloudflare/downloads/releases/<id>/sitekeeper.js, what an owner
 #      re-uploads to roll back) served on the NEW migrations: /, /review,
@@ -67,6 +68,21 @@ cleanup() {
 trap cleanup EXIT INT TERM
 git worktree add --detach --quiet "$TMP/prev" "$SHA"
 
+known_failures() {
+  while IFS='|' read -r release scope edition test why; do
+    case "$release" in ""|\#*) continue ;; esac
+    [ "$edition" = "$1" ] || continue
+    case "$scope" in
+      exact) [ "$PREV" = "$release" ] || continue ;;
+      ancestor) git merge-base --is-ancestor "$SHA" "${release#*-}" 2>/dev/null || continue ;;
+      *) die "unknown known-failures scope: $scope" ;;
+    esac
+    [ -n "$test" ] && [ -n "$why" ] || die "incomplete known-failures entry for $release"
+    say "$edition: skipping $test ($why)" >&2
+    printf '%s\n' "$test"
+  done < "$ROOT/scripts/upgrade/known-failures.txt"
+}
+
 # 1. The compatibility rule, statically, and append-only since PREV.
 "$PYTHON" scripts/migration-check.py --self-test
 "$PYTHON" scripts/migration-check.py --base "$SHA"
@@ -83,7 +99,21 @@ git worktree add --detach --quiet "$TMP/prev" "$SHA"
   rm -f migrations/*.sql
   cp "$ROOT"/cloudflare/migrations/*.sql migrations/
   say "Cloudflare: $PREV's tests on the new migrations ($(ls migrations | wc -l | tr -d ' ') files)"
-  if ! npx vitest run --maxWorkers=4 >"$TMP/cf.log" 2>&1; then
+  known_failures cloudflare >"$TMP/cf-skips"
+  set -- npx vitest run --maxWorkers=4
+  if [ -s "$TMP/cf-skips" ]; then
+    pattern="$("$PYTHON" - "$TMP/cf-skips" <<'EOF'
+import re
+import sys
+
+with open(sys.argv[1]) as tests:
+    names = [re.escape(name.rstrip("\n")) for name in tests]
+print("^(?!(?:" + "|".join(names) + ")$)")
+EOF
+)"
+    set -- "$@" -t "$pattern"
+  fi
+  if ! "$@" >"$TMP/cf.log" 2>&1; then
     tail -40 "$TMP/cf.log" >&2
     die "Cloudflare: $PREV's tests fail on the new migrations"
   fi
@@ -96,21 +126,17 @@ git worktree add --detach --quiet "$TMP/prev" "$SHA"
 
 # 4. The previous server code's tests on the new schema, less the known,
 # explained failures that apply to this release (scripts/upgrade/known-failures.txt).
-SKIP=""
-while read -r rel test _why; do
-  case "$rel" in ""|\#*) continue ;; esac
-  if git merge-base --is-ancestor "$SHA" "${rel#*-}" 2>/dev/null; then
-    say "server: skipping $test (known-failures.txt: harmless on rollback)"
-    SKIP="$SKIP --deselect $test"
-  fi
-done < scripts/upgrade/known-failures.txt
 (
   cd "$TMP/prev/server"
   say "server: $PREV's tests on the new schema"
-  # shellcheck disable=SC2086
+  known_failures server >"$TMP/sv-skips"
+  set -- "$PYTHON" -m pytest -q -p new_schema -p no:cacheprovider
+  while IFS= read -r test; do
+    set -- "$@" --deselect "$test"
+  done < "$TMP/sv-skips"
   if ! PYTHONPATH="$TMP/prev/server:$ROOT/scripts/upgrade" \
     PORCHSITE_NEW_DB_PY="$ROOT/server/server/app/db.py" PORCHSITE_UPGRADE_MARK="$TMP/mark" \
-    "$PYTHON" -m pytest -q -p new_schema -p no:cacheprovider $SKIP >"$TMP/sv.log" 2>&1; then
+    "$@" >"$TMP/sv.log" 2>&1; then
     tail -40 "$TMP/sv.log" >&2
     die "server: $PREV's tests fail on the new schema"
   fi
