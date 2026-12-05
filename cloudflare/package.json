@@ -21,7 +21,7 @@
     "agents": "0.24.0",
     "entities": "8.1.0",
     "mustache": "4.2.0",
-    "zod": "4.6.5"
+    "zod": "4.6.6"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "1.4.4",
