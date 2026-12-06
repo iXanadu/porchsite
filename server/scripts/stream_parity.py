@@ -21,6 +21,8 @@ for folder in sorted(THEMES.iterdir()):
         continue
     name = folder.name
     v = sample_view(name, sample, now)
+    sample_site = sample_view(name, json.loads((folder / "sample.json").read_text()), now)
+    look = {"manifest": json.loads((folder / "template.json").read_text())}
     out[name] = render_sample(name, sample, origin, now)
     for query in (
         "",
@@ -50,8 +52,11 @@ for folder in sorted(THEMES.iterdir()):
         v, {"sort": "date", "tag": "", "stream": ""}, origin, False
     ).body.decode()
     out[name]["sitemap"] = sitemap(v, origin)
+    out[name]["site.feed"] = feed(v, None, origin, look)["body"]
+    out[name]["sample.feed"] = feed(sample_site, None, origin, look)["body"]
+    out[name]["sampleLegacyIds"] = [e.get("external_url") or origin + e["url"] for e in sample_site.entries[:20]]
     for path in ("part-0", "part-8"):
-        out[name][path + ".feed"] = feed(v, path, origin)["body"]
+        out[name][path + ".feed"] = feed(v, path, origin, look)["body"]
         out[name][path + ".search"] = json.loads(search_index(v, path)["body"])
 with open(output, "w") as target:
     json.dump(out, target, ensure_ascii=False)

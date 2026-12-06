@@ -5,7 +5,7 @@ import { noStore } from './privacy';
 export const PUBLIC_CACHE = 'public, no-cache, must-revalidate, no-transform';
 export const trainingSignal = (disabled: boolean) => `search=yes, ai-input=yes, ai-train=${disabled ? 'no' : 'yes'}`;
 export function publicPath(path: string): boolean {
-  return path === '/' || path === '/robots.txt' || path === '/sitemap.xml' ||
+  return path === '/' || path === '/robots.txt' || path === '/sitemap.xml' || path === '/feed.xml' ||
     /^\/[a-z][a-z0-9-]{0,29}\/(?:[a-z0-9-]{1,80}\/|tags\/[a-z0-9-]{1,30}\/|feed\.xml)?$/.test(path);
 }
 /** Canonical query identity is needed only for the filtered combined archive. */

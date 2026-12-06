@@ -325,10 +325,18 @@ class Stream(_Model):
     anchor: opt_line(30) = ""
     description: opt_line(300) = ""
     feed_subtitle: opt_line(160) = ""
+    feed_full_content: Bool = False
     see_also_label: opt_line(80) = ""
     all_label: opt_line(60) = ""
     sort: Literal["date", "title"] = "date"
     dated_addresses: Bool = True
+
+    @model_serializer(mode="wrap")
+    def serialize(self, handler):
+        result = handler(self)
+        if not self.feed_full_content:
+            result.pop("feed_full_content", None)
+        return result
 
 
 class Notice(_Model):

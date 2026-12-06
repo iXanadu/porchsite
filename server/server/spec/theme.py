@@ -17,6 +17,7 @@ from .date_memo import date_memo
 from .lazy_values import lazy_values
 from .blocks import EventMemo, contact_view, event_view, hours_view, notice_view
 from .embeds import deferred_body, finish_embeds, heading_bodies
+from .html import esc
 from .jsutil import day_of, S, long_date, short_date, string, trim, u16key, u16slice, url_host
 from .site import SiteView
 from .strings import STRINGS, strings_of
@@ -517,6 +518,24 @@ def escape(v: str) -> str:
     return re.sub(r"[&<>\"']", lambda m: _ESC[m.group(0)], v)
 
 
+def site_feed_link(title: str) -> str:
+    return f'<link rel="alternate" type="application/atom+xml" title="{esc(title)}" href="/feed.xml">\n'
+
+
+def advertise_feed(body: str, view: Data) -> str:
+    title = view.get("site", {}).get("title")
+    if not title:
+        return body
+    index = 0
+    for token in re.finditer(r"<!--[\s\S]*?-->|<(head|html|!doctype)(?:\s[^>]*|)>", body, re.I):
+        if not token[1]:
+            continue
+        index = token.end()
+        if token[1].lower() == "head":
+            break
+    return body[:index] + site_feed_link(title) + body[index:]
+
+
 def _read(p: Path) -> str:
     return p.read_bytes().decode("utf-8")
 
@@ -544,7 +563,7 @@ def render(name: str, page: str, view: Data, root: Path = THEMES) -> str:
     writer, pages, partials, heading_ids, body_h1_as_h2 = _theme(Path(root), name)
     if heading_ids or body_h1_as_h2:
         view = heading_bodies(view, heading_ids, body_h1_as_h2)
-    return finish_embeds(writer.render(pages[page], view, partials), view=view)
+    return finish_embeds(advertise_feed(writer.render(pages[page], view, partials), view), view=view)
 
 
 def stream_items(items, stream):

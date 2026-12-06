@@ -108,9 +108,48 @@ the stream's home `items` and `all`, archive, tag pages and search index.
 The home `latest` and feature layout's full entry remain the newest by
 date, even in a title-sorted stream; `items` remains limited to three.
 Event groups keep their existing upcoming/earlier ordering; non-event
-`others` follows the stream's sort. Feeds remain newest-date-first, limited
-to 20, independent of display order. Slugs, addresses, approval order and
-the meaning of authored dates do not change.
+`others` follows the stream's sort. Feeds use date order independently of
+display order. Slugs, addresses, approval order and the meaning of authored
+dates do not change.
+
+**Atom feeds.** `/feed.xml` and each `/<stream-path>/feed.xml` list up
+to 20 visible, approved entries in date order. The site feed includes all
+streams, including streams omitted from the home page. The site feed is
+the first Atom alternate link in public HTML. Any stream alternate links
+follow it. The site feed uses the stream feeds' existing access rules,
+response headers and conditional GET and HEAD behavior.
+Atom requests project feed entry metadata and resolve the approved full
+text setting. Ordinary page rendering adds the discovery link.
+
+An entry's Atom `updated` is its latest approval time. Its `published`
+is fixed at the first visible publication. For a legacy entry already
+visible at upgrade, use the approval time of the retained live version
+as its initial `published`. An empty feed uses the Unix epoch for its
+`updated`; other feeds use the newest approval among their emitted
+entries. Authored dates still determine selection and order.
+
+New entries use a permanently assigned UUID URN as their Atom id.
+Legacy entries retain their existing ids when those ids are valid absolute
+IRIs. Resolve a relative legacy value against the site origin and remove
+XML-forbidden characters at serialization. An entry has the same id in both
+feeds, even after edits. Local legacy ids use the feed's origin as before.
+The alternate link continues to follow the current address. Feed identity
+and publication metadata survive unpublishing and reapproval. The approval
+transaction captures existing metadata before its live record or stream
+settings change. Capturing an untouched legacy entry retains its feed
+bytes. A staged feed setting cannot take effect through an approval made
+by a runtime that cannot show that setting to the owner.
+
+An approved stream can set `feed_full_content: true` (default `false`).
+The owner sees full text in feeds listed for that stream in the review.
+Both feeds then include HTML content for that stream's local entries,
+using the sanitized Markdown body and the entry look's heading settings.
+Embeds use their ordinary HTTPS link fallback with no frames. External
+entries keep their summaries and omit content even when enabled. With
+this setting off, existing stream feed bytes change only for timestamps,
+identity metadata and the XML character rules. Remove characters
+excluded by XML 1.0 when serializing feeds and the sitemap. Content
+validation and the HTML projection keep their existing character rules.
 
 **All-stream archive.** The site setting
 `archive: {enabled: boolean, title: string}` defaults to
@@ -5025,7 +5064,7 @@ and event grouping. Reading a stored date is not itself a clock dependency.
 | Stored entry/note date; approval-based updated label | Fixed date formatting and `site.updated` from visible publication timestamps do not advance with now. No current relative-date helper or current-year footer exists. Literal “3 days ago” or a literal copyright year in approved text/template is static text. |
 | Future relative dates or generated current year | A new helper must register its actual next label-change boundary: elapsed-time thresholds for duration-based labels; valid local calendar boundaries for Today/Yesterday/day labels; the declared clock's New Year for a generated year. Do not claim one midnight rule covers all relative-date functions. It is not an existing feature added by this amendment. |
 | Future scheduled publish/unpublish or timed visibility | Future-dated entry metadata is NOT scheduled publication today: approved live entries already appear. Do not hide them until their date. If scheduling is later introduced, its next effective visibility/access change must be represented in current facts and evaluated before any 304 or body, including wildcard conditionals; ownership/approval may never be bypassed by the time plan. |
-| Feed, robots, sitemap, map and structured metadata | Current feed timestamps come from stored entry dates (empty-feed epoch is fixed); sitemap dates come from approvals; robots from approved policy; map/JSON-LD from published fields. These have no clock component merely because the site has hours or events elsewhere. Static/unshaped 404 bodies likewise gain no clock input. |
+| Feed, robots, sitemap, map and structured metadata | Feed timestamps and sitemap dates come from stored approvals (the empty-feed epoch is fixed); robots from approved policy; map/JSON-LD from published fields. These have no clock component merely because the site has hours or events elsewhere. Static/unshaped 404 bodies likewise gain no clock input. |
 
 For HTML, include time-dependent classes/attributes as well as visible text.
 Mechanical Markdown copies follow the actual visitor HTML projection:

@@ -3,6 +3,7 @@
 from datetime import UTC, datetime
 
 from .theme import streams
+from .xml import xml
 
 SITEMAP_HEADERS = {
     "Content-Type": "application/xml; charset=utf-8",
@@ -20,16 +21,6 @@ def robots(origin, disabled=False):
         group(("*",), "Allow"),
         f"Sitemap: {origin}/sitemap.xml\n",
     ])
-
-
-def _xml(value):
-    return (
-        value.replace("&", "&amp;")
-        .replace("<", "&lt;")
-        .replace(">", "&gt;")
-        .replace('"', "&quot;")
-        .replace("'", "&apos;")
-    )
 
 
 def sitemap(v, origin, archives=True):
@@ -70,7 +61,7 @@ def sitemap(v, origin, archives=True):
             for tag in sorted(tags):
                 add(f"{stream['archive_url']}tags/{tag}/", latest(["site"] + tags[tag]))
     rows = "".join(
-        f"<url><loc>{_xml(origin + path)}</loc>"
+        f"<url><loc>{xml(origin + path)}</loc>"
         + (f"<lastmod>{date}</lastmod>" if date else "")
         + "</url>\n"
         for path, date in urls.items()

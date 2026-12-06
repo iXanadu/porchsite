@@ -13,6 +13,7 @@ import re
 import secrets
 import unicodedata
 from typing import Any
+from uuid import uuid4
 
 import asyncpg
 from pydantic import ValidationError
@@ -241,6 +242,11 @@ async def _write(
                     data,
                     at,
                 )
+                if item["kind"] == "entry":
+                    await c.execute(
+                        "INSERT INTO entry_feed (item_id, atom_id) VALUES ($1, $2)",
+                        item["id"], f"urn:uuid:{uuid4()}",
+                    )
             else:
                 row = await c.fetchrow(
                     "UPDATE items SET data = $1, slug = $2, deleted = $3, version = version + 1,"

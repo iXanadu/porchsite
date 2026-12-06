@@ -40,7 +40,9 @@ describe("themes", () => {
     const s = await content.createItem(db, who, "site", { title: "Boats", tagline: "Built by hand.", theme: "harbor" }, undefined);
     const req = await approvals.request(db, who, [s.id], "");
     await approvals.decide(db, req.id, { [s.id]: { decision: "approve" } }, "");
-    expect(await (await handle(new Request("https://site.example/"), e)).text()).toBe("HARBOR Built by hand.");
+    expect(await (await handle(new Request("https://site.example/"), e)).text()).toBe(
+      '<link rel="alternate" type="application/atom+xml" title="Boats" href="/feed.xml">\nHARBOR Built by hand.',
+    );
   });
 
   it("keeps the old names working", async () => {

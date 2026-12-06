@@ -1,7 +1,7 @@
 /** Public discovery from the approved live view; never render Markdown. */
 import type {SiteView} from './site';
 import {streams} from './theme';
-const xml=(value:string)=>value.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]!));
+import {xml} from './xml';
 export const SITEMAP_HEADERS={'Content-Type':'application/xml; charset=utf-8','Cache-Control':'public, no-cache, must-revalidate, no-transform'};
 export function robots(origin:string, disabled=false):string {
  const group=(agents:string[],rule:string)=>agents.map(name=>`User-agent: ${name}\n`).join('')+`${rule}: /\n`;
