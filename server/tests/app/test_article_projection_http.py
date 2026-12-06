@@ -1,9 +1,10 @@
-"""Public article/card bytes converge without private or draft fields."""
+"""Public article responses exclude private and draft fields."""
 import json
 import re
 from dataclasses import replace
 import pytest
 from server.app import content,approvals,agent_traffic,public_read,read_keys
+from server.app.agent_markdown import markdown_document
 from .test_agent_map import request
 from .conftest import TABLES
 ORIGIN='https://site.example'
@@ -26,6 +27,17 @@ async def seed(db):
     return site,entry
 
 
+async def test_home_markdown_copy_is_derived_from_visitor_html(db,http,app):
+    await seed(db)
+    app.settings=replace(app.settings,site_url=ORIGIN)
+    html=await http.get('/')
+    markdown=await http.get('/index.md')
+    assert html.status_code==200 and markdown.status_code==200
+    visitor_copy=markdown_document(html.text,ORIGIN+'/')['markdown']
+    assert 'Public card' in visitor_copy
+    assert markdown.text==visitor_copy
+
+
 @pytest.mark.parametrize('mode',['live','copies','responses'])
 async def test_af_article_http_convergence_and_private_boundary(db,http,app,mode):
     site,entry=await seed(db)
@@ -40,7 +52,6 @@ async def test_af_article_http_convergence_and_private_boundary(db,http,app,mode
     assert first.status_code==200
     ld=json.loads(re.search(r'<script type="application/ld\+json">(.*?)</script>',first.text,re.S)[1])
     assert ld['@type']=='BlogPosting' and ld['headline']=='Published entry' and ld['datePublished']=='2026-10-17'
-    assert 'author' not in ld and 'dateModified' not in ld
     draft=await content.update_item(db,ACTOR,entry['id'],entry['version'],{'title':'Draft title canary'})
     assert draft['version']==2
     await approvals.request(db,ACTOR,[entry['id']],'Pending title change')

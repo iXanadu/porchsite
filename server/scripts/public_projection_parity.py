@@ -1,4 +1,4 @@
-"""Renderer provenance, visible article facts and mechanical card copies."""
+"""Render article JSON-LD and public HTML and Markdown for parity."""
 import json
 import sys
 from pathlib import Path

@@ -1,4 +1,4 @@
-"""Article metadata follows actual renderer consumption; cards remain visible-only."""
+"""Article metadata follows the fields rendered on entry pages."""
 import json
 import re
 from copy import deepcopy
@@ -10,7 +10,6 @@ from server.app.themecheck import sample_view
 from server.app.theme import render
 from server.spec.theme import entry_view
 from server.app.structured_data import structured_view_block
-from server.app.agent_markdown import markdown_document,md_text,inline_text
 from server.app.theme_projection import reviewed_projection
 
 ROOT=Path(__file__).parents[3]
@@ -27,11 +26,9 @@ def data(v,e,projection=None):
 def test_af_jsonld_visible_fields_renderer_provenance(look):
     t=built_in()[look]
     v=sample_view(t,json.loads((ROOT/'themes'/look/'sample.json').read_text()),NOW)
-    v.site['owner_name']='Visible owner'
     for e in v.entries:
         if e.get('external_url'): continue
         e['cover']='/media/'+'a'*32+'.jpg'
-        v.approved_at[e['id']]='2026-10-14T12:00:00Z'
         projection={'entryId':e['id'],'origin':ORIGIN}
         view=entry_view(v,e,'fixed',ORIGIN)
         html=render(t,'entry',view,projection={'article':projection})
@@ -39,7 +36,6 @@ def test_af_jsonld_visible_fields_renderer_provenance(look):
         assert 'data-sk-projection' not in html
         ld=data(v,e,projection)
         assert ld['@type']=='BlogPosting' and ld['headline']==e['title']
-        assert 'dateModified' not in ld and 'author' not in ld
         if look in ('product-page','playbook'): assert 'datePublished' not in ld
         assert ld.get('image')==(ORIGIN+e['cover'] if 'src="'+e['cover']+'"' in html else None)
         unproved=data(v,e)
@@ -55,7 +51,7 @@ def test_af_jsonld_visible_fields_installed_markup_cannot_grant_metadata():
     projection={'entryId':e['id'],'origin':ORIGIN}
     render(t,'entry',entry_view(v,e,'fixed',ORIGIN),projection={'article':projection})
     ld=data(v,e,projection)
-    assert all(k not in ld for k in ('author','datePublished','image'))
+    assert all(k not in ld for k in ('datePublished','image'))
 
 
 def test_af_jsonld_visible_fields_script_delimiters_and_invalid_date():
@@ -70,17 +66,14 @@ def test_af_jsonld_visible_fields_script_delimiters_and_invalid_date():
     assert ld['headline']==e['title'] and 'datePublished' not in ld
 
 
-def test_af_jsonld_visible_fields_fallback_footer_is_not_article_author_evidence():
+def test_af_jsonld_visible_fields_builtin_entry_emits_article_facts():
     from server.app.builtin import entry_page
     from server.app.public_projection import article_projection
     v=sample_view(built_in()['product-page'],json.loads((ROOT/'themes/product-page/sample.json').read_text()),NOW)
     e=next(e for e in v.entries if not e.get('external_url'))
-    v.site['owner_name']='Visible footer owner'
     response=entry_page(v,e['page'],ORIGIN,ORIGIN)
-    assert 'Visible footer owner' in response.body.decode()
     ld=data(v,e,article_projection(response))
     assert ld['@type']=='BlogPosting' and ld['headline']==e['title']
-    assert 'author' not in ld and 'dateModified' not in ld
     assert ld['datePublished']==e['date']
 
 

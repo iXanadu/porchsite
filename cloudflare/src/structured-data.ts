@@ -28,9 +28,7 @@ export function structuredViewBlock(v:import('./site').SiteView,canonical:string
  if(article)value.headline=String(entry!.title??'');
  if(description)value.description=String(description);
  if(shown&&entry){
-  if(shown.author&&typeof v.site.owner_name==='string'&&v.site.owner_name.trim())value.author={'@type':'Person',name:v.site.owner_name};
   if(shown.datePublished&&validArticleDate(entry.date))value.datePublished=entry.date;
-  if(shown.dateModified&&shown.dateModified===v.approved_at?.[entry.id]&&validArticleStamp(shown.dateModified))value.dateModified=shown.dateModified;
   if(shown.image&&typeof entry.cover==='string'){
    try{const origin=new URL(shown.origin),image=new URL(entry.cover,origin);if(['http:','https:'].includes(origin.protocol)&&!origin.username&&!origin.password&&['http:','https:'].includes(image.protocol)&&!image.username&&!image.password)value.image=image.href;}catch{/* unavailable image omitted */}
   }
@@ -41,7 +39,4 @@ export function structuredViewBlock(v:import('./site').SiteView,canonical:string
 export function validArticleDate(value:unknown):boolean {
  if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value)||Number(value.slice(0,4))===0)return false;
  const stamp=new Date(value+'T00:00:00.000Z');return !Number.isNaN(stamp.getTime())&&stamp.toISOString().slice(0,10)===value;
-}
-function validArticleStamp(value:string):boolean {
- return validArticleDate(value)||validArticleDate(value.slice(0,10))&&/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,6})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/.test(value)&&!Number.isNaN(Date.parse(value));
 }

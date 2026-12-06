@@ -8,6 +8,7 @@ import * as approvals from '../src/approvals';
 import * as traffic from '../src/agent-traffic';
 import * as read from '../src/public-read';
 import * as readers from '../src/read-keys';
+import {markdownDocument} from '../src/agent-markdown';
 const origin='https://site.example',actor='assistant:test',base={...env,SITE_URL:origin} as unknown as Env,db=base.DB;
 beforeEach(async()=>{
  vi.restoreAllMocks();traffic.reset(db);
@@ -25,13 +26,23 @@ async function seed(){
  const cards=[];for(const [name,visibility] of [['Public card','public'],['Mention card','mention'],['Private canary','private']] as const)cards.push(await content.createItem(db,actor,'card',{name,description:name+' summary',visibility,link:'https://example.com/card',badge:'Restricted badge',subtitle:'Restricted subtitle'},undefined));
  await approvals.publishNow(db,[site,entry,...cards].map(x=>({id:x.id,version:x.version})),'',origin);return {site,entry};
 }
+it('keeps the home Markdown copy derived from visitor HTML', async () => {
+ await seed();
+ const html=await handle(new Request(origin+'/'),base);
+ const markdown=await handle(new Request(origin+'/index.md'),base);
+ expect(html.status).toBe(200);
+ expect(markdown.status).toBe(200);
+ const visitorCopy=markdownDocument(await html.text(),origin+'/').markdown;
+ expect(visitorCopy).toContain('Public card');
+ expect(await markdown.text()).toBe(visitorCopy);
+});
 for(const mode of ['live','copies','responses'])it('af_article_http convergence and private boundary '+mode,async()=>{
  const {site,entry}=await seed(),settings={...base,PUBLIC_ARTIFACTS:mode==='copies'?'1':'',PUBLIC_RESPONSES:mode==='responses'?'1':''};
  const get=(path:string,headers:Record<string,string>={},method='GET')=>handle(new Request(origin+path,{headers,method}),settings);
  const path='/journal/'+entry.slug+'/',first=await get(path),body=await first.text();
  expect(first.status).toBe(200);
  const ld=JSON.parse(/<script type="application\/ld\+json">([^]*?)<\/script>/.exec(body)![1]);
- expect(ld['@type']).toBe('BlogPosting');expect(ld.headline).toBe('Published entry');expect(ld.datePublished).toBe('2026-10-17');expect(ld).not.toHaveProperty('author');expect(ld).not.toHaveProperty('dateModified');
+ expect(ld['@type']).toBe('BlogPosting');expect(ld.headline).toBe('Published entry');expect(ld.datePublished).toBe('2026-10-17');
  const draft=await content.updateItem(db,actor,entry.id,entry.version,{title:'Draft title canary'});expect(draft.version).toBe(2);
  await approvals.request(db,actor,[entry.id],'Pending title change');
  const warm=await get(path);expect(await warm.text()).toBe(body);expect([...warm.headers]).toEqual([...first.headers]);

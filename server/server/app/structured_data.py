@@ -38,14 +38,8 @@ def structured_view_block(v,canonical,projection=None):
     if description:
         value['description']=str(description)
     if shown and entry:
-        owner=v.site.get('owner_name')
-        if shown.get('author') and isinstance(owner,str) and owner.strip():
-            value['author']={'@type':'Person','name':owner}
         if shown.get('datePublished') and valid_article_date(entry.get('date')):
             value['datePublished']=entry['date']
-        modified=shown.get('dateModified')
-        if modified and modified==(v.approved_at or {}).get(entry['id']) and valid_article_stamp(modified):
-            value['dateModified']=modified
         if shown.get('image') and isinstance(entry.get('cover'),str):
             from ada_url import URL
             try:
@@ -66,18 +60,5 @@ def valid_article_date(value):
         return False
     try:
         return date.fromisoformat(value).isoformat()==value
-    except ValueError:
-        return False
-
-
-def valid_article_stamp(value):
-    from datetime import datetime
-    if valid_article_date(value):
-        return True
-    if not isinstance(value,str) or not re.fullmatch(r'\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,6})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)',value):
-        return False
-    try:
-        datetime.fromisoformat(value)
-        return True
     except ValueError:
         return False

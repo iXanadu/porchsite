@@ -25,16 +25,14 @@ const origin='https://example.com',now=new Date('2026-10-15T15:30:00Z');
 const data=(v:any,e:any,projection?:any)=>JSON.parse(structuredViewBlock(v,origin+e.page,projection).slice(35,-9));
 for(const [look,sample] of Object.entries(samples))it('af_jsonld_visible_fields renderer provenance '+look,()=>{
  const t=THEMES[look],v=sampleView(t,sample,now);
- v.site.owner_name='Visible owner';
  for(const e of v.entries.filter(e=>!e.external_url)){
-  e.cover='/media/'+'a'.repeat(32)+'.jpg';(v.approved_at??={})[e.id]='2026-10-14T12:00:00Z';
+  e.cover='/media/'+'a'.repeat(32)+'.jpg';
   const projection={entryId:e.id,origin},view=entryView(v,e,'fixed',origin);
   const html=render(t,'entry',view,undefined,true,{article:projection});
   expect(html).toBe(render(t,'entry',view));
   expect(html).not.toContain('data-sk-projection');
   const ld=data(v,e,projection);
   expect(ld['@type']).toBe('BlogPosting');expect(ld.headline).toBe(e.title);
-  expect(ld).not.toHaveProperty('dateModified');expect(ld).not.toHaveProperty('author');
   if(look==='product-page'||look==='playbook')expect(ld).not.toHaveProperty('datePublished');
   expect(ld.image).toBe(html.includes('src="'+e.cover+'"')?origin+e.cover:undefined);
   const unproved=data(v,e);expect(unproved).not.toHaveProperty('datePublished');expect(unproved).not.toHaveProperty('image');
@@ -46,9 +44,9 @@ it('af_jsonld_visible_fields installed markup cannot grant metadata by coinciden
  expect(reviewedProjection(t)).toBe(false);
  const v=sampleView(t,sample10,now),e=v.entries.find(e=>!e.external_url)!,projection={entryId:e.id,origin};
  render(t,'entry',entryView(v,e,'fixed',origin),undefined,true,{article:projection});
- const ld=data(v,e,projection);expect(ld).not.toHaveProperty('author');expect(ld).not.toHaveProperty('datePublished');expect(ld).not.toHaveProperty('image');
+ const ld=data(v,e,projection);expect(ld).not.toHaveProperty('datePublished');expect(ld).not.toHaveProperty('image');
 });
-it('af_jsonld_visible_fields script delimiters and hidden precision remain inert',()=>{
+it('af_jsonld_visible_fields escapes script delimiters and omits invalid dates',()=>{
  const v=sampleView(THEMES['product-page'],sample10,now),e=v.entries.find(e=>!e.external_url)!;
  e.title='</script><script>bad()</script>&\u2028';e.date='2026-02-31';
  const block=structuredViewBlock(v,origin+e.page,{entryId:e.id,origin,datePublished:true});
@@ -56,14 +54,11 @@ it('af_jsonld_visible_fields script delimiters and hidden precision remain inert
  const ld=JSON.parse(block.slice(35,-9));expect(ld.headline).toBe(e.title);expect(ld).not.toHaveProperty('datePublished');
 });
 
-it('af_jsonld_visible_fields fallback footer is not article author evidence',async()=>{
+it('af_jsonld_visible_fields built-in entry emits article facts',()=>{
  const v=sampleView(THEMES['product-page'],sample10,now),e=v.entries.find(e=>!e.external_url)!;
- v.site.owner_name='Visible footer owner';
  const response=entryPage(v,e.page,origin,origin)!;
- expect(await response.text()).toContain('Visible footer owner');
  const ld=data(v,e,articleProjection(response));
  expect(ld['@type']).toBe('BlogPosting');expect(ld.headline).toBe(e.title);
- expect(ld).not.toHaveProperty('author');expect(ld).not.toHaveProperty('dateModified');
  expect(ld.datePublished).toBe(e.date);
 });
 
