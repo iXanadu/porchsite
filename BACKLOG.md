@@ -245,11 +245,6 @@ crawl, agents.json, ai.txt. No demonstrated consumers for small sites.
   pages stay at their first draft; the CPU failure in CF-30 blocks it from
   listing the site first (fixed by CF-30, unreleased). Gap list sent to that assistant. Left: release,
   then confirm the gaps closed.
-- **SEC-1** OPEN (found 2026-12-05): `npm audit` in cloudflare/ reports
-  19 advisories (1 critical, 10 high), including runtime packages the
-  Worker ships (@modelcontextprotocol/sdk, zod, hono). Triage which reach
-  the deployed Worker, upgrade those with every gate passing, and note
-  dev-only ones.
 - **SEC-2** OPEN (found 2026-12-05, split from SEC-1): the Worker ships
   @modelcontextprotocol/server 2.0.0 (pinned exactly by agents 0.24.0)
   with two advisories, fixed in 2.3.0. Getting there means agents 0.35, a
