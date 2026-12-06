@@ -80,15 +80,6 @@ Prefixes: `CF-` Cloudflare edition, `SV-` server edition, `TH-` themes,
    Hand's hosted A/B found no /collect regression to fix (a55686c mean
    7.7 ms vs 3f0141a 8.3). Branch kept for reference; not shipped.
 
-11. **AF-9** OPEN (owner, 2026-10-18, visiting-assistant test): every page's
-   JSON-LD is WebPage or CollectionPage (cloudflare/src/structured-data.ts).
-   Entries should be Article or BlogPosting with headline, author,
-   datePublished, dateModified and image, both editions.
-   IN-PROGRESS: spec e95829c (visible fields only, invariant 23). The
-   first build cost entry pages +8.2 ms (a separate template parse cache);
-   4c1f190 shares the warmed cache and entry pages now measure +0.25 ms
-   (no HOLD). Ships alone as an AF-9-only candidate (cards off) once all
-   four CPU classes pass.
 12. **AF-10** OPEN (owner, 2026-10-18, same test): in a list page's Markdown
    copy (index.md), cards run together as long link labels. Each card
    should be its own list item: `- [Title](url): summary`.
