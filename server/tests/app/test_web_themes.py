@@ -18,7 +18,10 @@ async def test_the_site_renders_with_an_installed_theme_once_approved(db, http):
     req = await approvals.request(db, who, [s["id"]], "")
     await approvals.decide(db, req["id"], {s["id"]: {"decision": "approve"}}, "")
     r = await http.get("/")
-    assert r.text == "HARBOR Built by hand."
+    assert r.text == (
+        '<link rel="alternate" type="application/atom+xml" title="Boats" href="/feed.xml">\n'
+        "HARBOR Built by hand."
+    )
     assert "fonts.googleapis.com" in r.headers["content-security-policy"]
     # Its stylesheet carries the site's palette after the theme's own rules.
     css = await http.get("/static/site.css")

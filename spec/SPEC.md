@@ -108,9 +108,48 @@ the stream's home `items` and `all`, archive, tag pages and search index.
 The home `latest` and feature layout's full entry remain the newest by
 date, even in a title-sorted stream; `items` remains limited to three.
 Event groups keep their existing upcoming/earlier ordering; non-event
-`others` follows the stream's sort. Feeds remain newest-date-first, limited
-to 20, independent of display order. Slugs, addresses, approval order and
-the meaning of authored dates do not change.
+`others` follows the stream's sort. Feeds use date order independently of
+display order. Slugs, addresses, approval order and the meaning of authored
+dates do not change.
+
+**Atom feeds.** `/feed.xml` and each `/<stream-path>/feed.xml` list up
+to 20 visible, approved entries in date order. The site feed includes all
+streams, including streams omitted from the home page. The site feed is
+the first Atom alternate link in public HTML. Any stream alternate links
+follow it. The site feed uses the stream feeds' existing access rules,
+response headers and conditional GET and HEAD behavior.
+Atom requests project feed entry metadata and resolve the approved full
+text setting. Ordinary page rendering adds the discovery link.
+
+An entry's Atom `updated` is its latest approval time. Its `published`
+is fixed at the first visible publication. For a legacy entry already
+visible at upgrade, use the approval time of the retained live version
+as its initial `published`. An empty feed uses the Unix epoch for its
+`updated`; other feeds use the newest approval among their emitted
+entries. Authored dates still determine selection and order.
+
+New entries use a permanently assigned UUID URN as their Atom id.
+Legacy entries retain their existing ids when those ids are valid absolute
+IRIs. Resolve a relative legacy value against the site origin and remove
+XML-forbidden characters at serialization. An entry has the same id in both
+feeds, even after edits. Local legacy ids use the feed's origin as before.
+The alternate link continues to follow the current address. Feed identity
+and publication metadata survive unpublishing and reapproval. The approval
+transaction captures existing metadata before its live record or stream
+settings change. Capturing an untouched legacy entry retains its feed
+bytes. A staged feed setting cannot take effect through an approval made
+by a runtime that cannot show that setting to the owner.
+
+An approved stream can set `feed_full_content: true` (default `false`).
+The owner sees full text in feeds listed for that stream in the review.
+Both feeds then include HTML content for that stream's local entries,
+using the sanitized Markdown body and the entry look's heading settings.
+Embeds use their ordinary HTTPS link fallback with no frames. External
+entries keep their summaries and omit content even when enabled. With
+this setting off, existing stream feed bytes change only for timestamps,
+identity metadata and the XML character rules. Remove characters
+excluded by XML 1.0 when serializing feeds and the sitemap. Content
+validation and the HTML projection keep their existing character rules.
 
 **All-stream archive.** The site setting
 `archive: {enabled: boolean, title: string}` defaults to
@@ -5028,7 +5067,7 @@ and event grouping. Reading a stored date is not itself a clock dependency.
 | Stored entry/note date; approval-based updated label | Fixed date formatting and `site.updated` from visible publication timestamps do not advance with now. No current relative-date helper or current-year footer exists. Literal “3 days ago” or a literal copyright year in approved text/template is static text. |
 | Future relative dates or generated current year | A new helper must register its actual next label-change boundary: elapsed-time thresholds for duration-based labels; valid local calendar boundaries for Today/Yesterday/day labels; the declared clock's New Year for a generated year. Do not claim one midnight rule covers all relative-date functions. It is not an existing feature added by this amendment. |
 | Future scheduled publish/unpublish or timed visibility | Future-dated entry metadata is NOT scheduled publication today: approved live entries already appear. Do not hide them until their date. If scheduling is later introduced, its next effective visibility/access change must be represented in current facts and evaluated before any 304 or body, including wildcard conditionals; ownership/approval may never be bypassed by the time plan. |
-| Feed, robots, sitemap, map and structured metadata | Current feed timestamps come from stored entry dates (empty-feed epoch is fixed); sitemap dates come from approvals; robots from approved policy; map/JSON-LD from published fields. These have no clock component merely because the site has hours or events elsewhere. Static/unshaped 404 bodies likewise gain no clock input. |
+| Feed, robots, sitemap, map and structured metadata | Feed timestamps and sitemap dates come from stored approvals (the empty-feed epoch is fixed); robots from approved policy; map/JSON-LD from published fields. These have no clock component merely because the site has hours or events elsewhere. Static/unshaped 404 bodies likewise gain no clock input. |
 
 For HTML, include time-dependent classes/attributes as well as visible text.
 Mechanical Markdown copies follow the actual visitor HTML projection:
@@ -5525,8 +5564,8 @@ the live version. A missing private site item does not reveal drafts.
 | Tool | Inputs and result |
 | --- | --- |
 | `page_get(path)` | A same-site published page, `{path, canonical_url, title, date?, tags, markdown}`. Markdown is the same title/date/tags/visible body as its reader HTML, using AF-3's mechanical converter and wrappers. |
-| `pages_list(stream?, tag?, since?, cursor?, limit?)` | `{pages:[{path,title,changed_at}], next_cursor}` over published local entry pages, plus home and enabled archives when no entry filter is supplied. No external entry URL is fetched or treated as a local page. |
-| `search(query, cursor?, limit?)` | `{results:[{path,title,excerpt}], next_cursor}` from the same authorized published corpus; substring terms must all match title or visible text, case-insensitively, with no stemming/ranking claim. Excerpts are at most 240 Unicode scalar values of owner text. |
+| `pages_list(stream?, tag?, since?, cursor?, limit?)` | `{pages:[{path,title,changed_at}], next_cursor}` over approved titles and publication times for local entry pages, plus home and enabled archives when no entry filter is supplied. No external entry URL is fetched or treated as a local page. |
+| `search(query, cursor?, limit?)` | `{results:[{path,title,excerpt}], next_cursor}` from the same authorized published corpus; substring terms must all match approved title, summary, tags or stream label, case-insensitively. Use page_get for the full reader text. Excerpts are at most 240 Unicode scalar values of a matched field. |
 | `site_state(full?, ids?, guide?)` with a published-read key | A restricted `{scope:"published_read", site:{title}, pages:[{path,title,changed_at}], next_cursor, guide?}` using the bounded listing below. `full:true` or `ids` is refused before any draft lookup; it never invokes the writer state loader. The fixed guide is the restricted read guide, with the existing guide-reuse contract. |
 | `site_check(deep?)` with a published-read key | The existing quick/deep result shape over the live approved graph only; missing draft targets are ordinary missing published links. Existing crawl limits and incomplete-crawl reporting apply. No live mutation, remote fetch, drafts or owner routes. |
 
@@ -5551,6 +5590,19 @@ locale, database collation or score. `stream` and `tag` have the existing
 published route grammar. `since` is an RFC3339 UTC timestamp and selects
 `changed_at > since`; timestamps are facts, not access grants.
 
+Use the approved site, combined archive, stream and tag labels as titles for
+their respective pages. Entry titles and search fields come from the same
+approved fields as feed entries and archive cards. A home page matches its
+site title. An archive matches its own label or the fields of one of the
+entries it lists, including external entries listed on that archive. No
+search crosses from one entry to another to satisfy all terms. For an entry
+match, use the first field that matches any term, in title, summary, stored
+tag and stream-label order. An archive label takes precedence over an entry
+match, then the first matching member in canonical path order breaks ties.
+Private sites use these same projections after authorization. Do not read
+rendered HTML, entry bodies, theme display fields or drafts for metadata
+search or listing. No index is stored.
+
 For an entry, `changed_at` is the maximum existing UTC `published_at` of its
 live version and live site dependencies, plus the active installed theme's
 `installed_at` when present. For home/archive/tag listings use the maximum
@@ -5561,8 +5613,9 @@ the authoritative representation-change check (media metadata repairs need
 not invent publication timestamps).
 
 Pagination uses a versioned base64url JSON cursor containing last path,
-query/filter digest and a digest of the current reader-visible listing and
-search corpus (not hidden raw rows). Cap encoded
+query/filter digest and a digest of the approved listing metadata and
+search fields. Recognize a valid, same-principal, same-filter cursor from the
+rendered-corpus version as stale. Cap encoded
 cursor input at 2048 bytes; parse strictly. Bind it to the current principal
 id and scope with an engine-computed digest. A cursor never authorizes a
 read, contains a credential, or bypasses fresh filtering. If the published
@@ -5573,21 +5626,17 @@ an unmarked partial answer. No private cursor or body is persisted by the
 engine. Restricted `site_state` uses the same default 20-row bound and cursor
 as a first `pages_list` call; callers use `pages_list` for continuation.
 
-Each result is rendered from one reader snapshot. Recheck its visible
-publication/theme dependencies before returning. A supplied cursor remains
-strict: a changed corpus or display-clock minute returns `cursor_stale`.
-Without a supplied cursor, `site_state`, `pages_list` and `search` discard a
-changed snapshot/corpus and rebuild once, including all filtering, rendering,
-generation and next-cursor creation. Never return a mixed-clock corpus or a
-cursor from the discarded attempt. A second change returns `content_changed`,
-not `cursor_stale`. A single-page read likewise retries one changed snapshot,
-then refuses with `content_changed` if it changes again. Paired
-`ag_read_cursorless_restart` cases inject a minute crossing mid-build, prove
-one successful complete restart, strict supplied-cursor refusal, and bounded
-failure under repeated changes; publication/removal and revocation protections
-remain strict. Revocation is still rechecked by the outer tool boundary
-immediately before protected return. These checks do not store a private body
-or extend authorization across requests.
+Each metadata result uses one approved snapshot. Recheck its publication
+and theme dependencies before returning. Do not bind metadata to the display
+clock. If a supplied cursor's snapshot changes during the request, return
+`cursor_stale`. Without a cursor, discard the changed snapshot and repeat
+once, including the filtering and next-cursor generation. A second
+change returns `content_changed`. For `page_get`, keep the reader HTML
+projection and its display-clock check. A minute crossing or changed
+dependencies discard the projection and retry once, then return
+`content_changed` if it changes again. The outer tool boundary still rechecks
+revocation immediately before protected return. The checks store no body and
+extend no authorization across requests.
 
 ### AG-4 and AG-5: HTTP Markdown and the private map
 

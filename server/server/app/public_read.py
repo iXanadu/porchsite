@@ -119,7 +119,7 @@ def choice(req,f):
         if selected=='markdown': kind,ctype='markdown','text/markdown; charset=utf-8'
     else: return None
     paths=[s.get('path') or s['id'] for s in f['site']['streams']]
-    exists=base in ('/','/robots.txt','/sitemap.xml','/llms.txt')
+    exists=base in ('/','/robots.txt','/sitemap.xml','/feed.xml','/llms.txt')
     exists=exists or (base=='/archive/' and f['site']['archive']['enabled'])
     exists=exists or any(not e['external'] and base==f"/{e['stream']}/{e['slug']}/" for e in f['entries'])
     exists=exists or any(base==f'/{p}/feed.xml' or f['themed'] and (base==f'/{p}/' or re.fullmatch('/'+re.escape(p)+'/tags/[a-z0-9-]{1,30}/',base)) for p in paths)

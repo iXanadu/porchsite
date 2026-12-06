@@ -1,4 +1,4 @@
-"""AI-5's sole discovery delta and unchanged restricted authority."""
+"""AI-5 discovery prefix, approved tool descriptions and restricted authority."""
 import hashlib
 import json
 from pathlib import Path
@@ -14,7 +14,7 @@ async def clear(db):
     await db.execute(f'TRUNCATE {TABLES} RESTART IDENTITY')
     await db.execute('UPDATE auth_state SET owner_epoch=0 WHERE id=1')
 @pytest.mark.parametrize('extras',[False,True])
-async def test_ai5_writer_exact_prefix_only_catalog_delta(db,http,extras):
+async def test_ai5_writer_exact_prefix_and_current_search_description(db,http,extras):
     a=Mcp(http,(await keys.create(db,'Fixture'))['token'])
     init=(await a.rpc('initialize',{'protocolVersion':'2025-06-18','capabilities':{},'clientInfo':{'name':'test','version':'1'}}))['result']
     assert init['instructions']==FACTS['previous_instructions']==mcp.INSTRUCTIONS
@@ -28,12 +28,15 @@ async def test_ai5_writer_exact_prefix_only_catalog_delta(db,http,extras):
     theme=next(t for t in tools if t['name']=='theme_list')
     assert theme['description']==prefix+FACTS['previous_description']
     assert sum(FACTS['prefix'] in t['description'] for t in tools)==1
+    search=next(t for t in tools if t['name']=='search')
+    assert search['description']==next(t for t in CONTRACT['tools'] if t['name']=='search')['description']
+    search['description']=FACTS['previous_search_description']
     theme['description']=FACTS['previous_description']
     canonical=json.dumps({'instructions':init['instructions'],'tools':tools},sort_keys=True,ensure_ascii=False,separators=(',',':')).encode()
     assert hashlib.sha256(canonical).hexdigest()==FACTS['previous_catalog_sha256']
     assert await db.fetchval('SELECT count(*) FROM items')==0
 @pytest.mark.parametrize('extras',[False,True])
-async def test_ai5_restricted_catalog_and_instructions_unchanged(db,http,extras):
+async def test_ai5_restricted_catalog_and_instructions(db,http,extras):
     a=Mcp(http,(await read_keys.create(db,'Fixture'))['token'])
     init=(await a.rpc('initialize',{'protocolVersion':'2025-06-18','capabilities':{},'clientInfo':{'name':'test','version':'1'}}))['result']
     assert init['instructions']==read_keys.INSTRUCTIONS

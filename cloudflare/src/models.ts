@@ -96,6 +96,8 @@ const Stream = z
     anchor: optLine(30).describe("its section's id on the home page (the #name in links to it); empty uses the id"),
     description: optLine(300).describe("one or two sentences about the stream, for its archive's search results and link previews; {handle} becomes the X handle; empty uses the site's"),
     feed_subtitle: optLine(160).describe("the subtitle of its feed; {handle} becomes the X handle; empty uses the byline"),
+    feed_full_content: z.boolean().transform((enabled) => enabled || undefined).optional()
+      .describe("include local entry bodies in Atom feeds"),
     see_also_label: optLine(80).describe("on its archive, the words pointing to another stream (e.g. 'My own writing is'); empty uses that stream's name"),
     all_label: optLine(60).describe("text of the link to all its entries; empty uses 'All of <title>'"),
     sort: z.enum(["date", "title"]).default("date").describe("display order: date (newest first) or title (Unicode scalar ascending); feeds and the feature latest remain chronological"),

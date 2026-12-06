@@ -97,7 +97,7 @@ def _obj(props: dict[str, Any], required: list[str] | None = None) -> dict[str, 
 
 PAGE_GET_DESCRIPTION = 'Read one approved local page as Markdown and visible title/date/tags. Use a same-site absolute path or its index.md copy; no drafts, owner routes, media or external fetch.'
 PAGES_LIST_DESCRIPTION = 'List approved local entry pages, plus home and enabled archives without entry filters. Default 20, maximum 50; continue with next_cursor. A stale cursor requires a fresh first page.'
-SEARCH_DESCRIPTION = 'Search approved page titles and visible text with whitespace-separated AND terms, NFC then lowercase, without ranking claims. Query is 1 to 200 Unicode scalar values after trimming. Default 20, maximum 50; excerpts are at most 240 scalar values.'
+SEARCH_DESCRIPTION = 'Search approved titles, summaries, tags and stream labels with whitespace-separated AND terms, NFC then lowercase. Use page_get for full page text. Query is 1 to 200 Unicode scalar values after trimming. Default 20, maximum 50; excerpts are at most 240 scalar values.'
 
 
 COST_FACTS = "Cloudflare cost facts: ask which plan; never assume. Free Workers/D1 have no usage bill; daily limits reset at midnight UTC. Paid usage has no hard spending cap. Never upgrade, add payment or enable a paid feature without the owner's separate explicit yes."

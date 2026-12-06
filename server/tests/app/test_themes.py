@@ -67,7 +67,10 @@ async def test_installs_a_catalog_theme_and_the_site_renders_with_it_once_approv
     )
     req = await approvals.request(db, who, [s["id"]], "")
     await approvals.decide(db, req["id"], {s["id"]: {"decision": "approve"}}, "")
-    assert await site.home_page(db, "https://site.example") == "HARBOR Built by hand."
+    assert await site.home_page(db, "https://site.example") == (
+        '<link rel="alternate" type="application/atom+xml" title="Boats" href="/feed.xml">\n'
+        "HARBOR Built by hand."
+    )
 
 
 async def test_keeps_the_old_names_working(db):

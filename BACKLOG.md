@@ -222,34 +222,12 @@ crawl, agents.json, ai.txt. No demonstrated consumers for small sites.
   `postgresql://USER@primary:5432,standby:5432/DB?target_session_attrs=read-write`
   (asyncpg >= 0.30, our floor, supports it). The production install was
   switched 2026-12-05. Left: document the form in the install notes.
-- **FEED-1** OPEN (found 2026-12-05): no site-wide feed. `/feed.xml` is a
-  404 and only per-stream feeds exist, so a reader given the home page
-  subscribes to whichever stream is listed first. Add an all-streams
-  `/feed.xml`, listed first in the page's feed links. Both editions.
-- **FEED-2** OPEN (found 2026-12-05): feed entries are never updated.
-  `<updated>` is the entry's date at 12:00Z, so an edit never reaches
-  readers, and `<id>` is the entry's URL, so a changed slug or external
-  link shows up as a duplicate. Fix: take times from approvals, add
-  `<published>`, and give new entries an id that never changes while
-  keeping today's ids for existing entries. Both editions.
-- **FEED-3** OPEN (found 2026-12-05): feeds carry only the summary, no
-  `<content>`. Full text, per stream, is the owner's call. Both editions.
-- **FEED-4** OPEN (found 2026-12-05, unverified): the feed's XML escaping
-  does not remove characters XML forbids (C0 controls), and no input check
-  was found that rejects them. One such character in a title or summary
-  would make the whole feed unreadable. Prove it with a test first, then
-  strip them in both editions.
 - **FLEET-1** IN-PROGRESS (found 2026-11-30, owner): an operator's status
   site run on this engine drifts out of date. Diagnosed 2026-12-05: one
   assistant publishes by hand, so newer reports are skipped and guide
   pages stay at their first draft; the CPU failure in CF-30 blocks it from
-  listing the site first. Gap list sent to that assistant. Left: CF-30,
+  listing the site first (fixed by CF-30, unreleased). Gap list sent to that assistant. Left: release,
   then confirm the gaps closed.
-- **SEC-1** OPEN (found 2026-12-05): `npm audit` in cloudflare/ reports
-  19 advisories (1 critical, 10 high), including runtime packages the
-  Worker ships (@modelcontextprotocol/sdk, zod, hono). Triage which reach
-  the deployed Worker, upgrade those with every gate passing, and note
-  dev-only ones.
 - **SEC-2** OPEN (found 2026-12-05, split from SEC-1): the Worker ships
   @modelcontextprotocol/server 2.0.0 (pinned exactly by agents 0.24.0)
   with two advisories, fixed in 2.3.0. Getting there means agents 0.35, a
@@ -261,6 +239,10 @@ crawl, agents.json, ai.txt. No demonstrated consumers for small sites.
   matches a stream's internal title but not the menu label visitors see,
   so searching for the visible label finds nothing. Match the label too,
   both editions.
+- **VAL-1** OPEN (found 2026-12-05, FEED-R1 security review): an entry's
+  external link written protocol-relative (`//host/path`) is accepted as a
+  local path. Treat it as external (or refuse it), both editions. Info
+  level: nothing private leaks and feeds stay valid.
 - **OPS-1** OPEN (found 2026-11-07): nothing retires worktrees. Every
   review, test and baseline run made its own (`porchsite-<item>-<role>`,
   about 640 MB each with node_modules and build output). 434 had piled up

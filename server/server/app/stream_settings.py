@@ -9,11 +9,21 @@ from .db import dumps
 from .errors import ApiError
 
 
+def include_feed_settings(data, enabled):
+    if not enabled or "streams" not in data:
+        return data
+    return {
+        **data,
+        "streams": [{**stream, "feed_full_content": True} if stream["id"] in enabled else stream
+                    for stream in data["streams"]],
+    }
+
+
 def stream_projection(data):
     legacy = {k: v for k, v in data.items() if k != "archive"}
     if "streams" not in data:
         return legacy
-    kept = [{k: v for k, v in s.items() if k != "sort"} for s in data["streams"][:8]]
+    kept = [{k: v for k, v in s.items() if k not in ("sort", "feed_full_content")} for s in data["streams"][:8]]
     ids = {s["id"] for s in kept}
     return {
         **legacy,
@@ -56,17 +66,25 @@ def checked_settings(data):
     return {k: value[k] for k in ("streams", "sections", "archive")}
 
 
-async def stream_data(db, version, live):
+async def stream_data(db, version, live, include_feed):
+    feed = " FROM site_stream_settings s"
+    if include_feed:
+        feed += (" LEFT JOIN site_fields f ON f.version = s.version AND f.key = 'feed_full_content'"
+                 " AND f.approved = 1" if live else
+                 " LEFT JOIN site_feed_settings f ON f.version = s.version")
+    columns = ", f.value AS streams" if include_feed and live else ", f.streams" if include_feed else ""
     try:
         row = await db.fetchrow(
-            "SELECT settings, approved FROM site_stream_settings WHERE version = $1", version
+            f"SELECT s.settings, s.approved{columns}{feed} WHERE s.version = $1", version
         )
     except asyncpg.UndefinedTableError:
         return {}
     if not row or (live and not row["approved"]):
         return {}
     try:
-        return checked_settings(json.loads(row["settings"]))
+        data = checked_settings(json.loads(row["settings"]))
+        streams = row.get("streams")
+        return include_feed_settings(data, json.loads(streams)) if streams else data
     except (ValueError, TypeError, ValidationError):
         raise ApiError(422, "invalid", "Stored stream settings do not validate.") from None
 
@@ -79,15 +97,29 @@ async def stream_write(db, version, data):
     ).data()
     settings = checked_settings({k: normalized[k] for k in ("streams", "sections", "archive")})
     check_stream_settings(settings)
+    enabled = [stream["id"] for stream in settings["streams"] if stream.pop("feed_full_content", False)]
     await db.execute(
         "INSERT INTO site_stream_settings (version,settings) VALUES ($1,$2) ON CONFLICT (version) DO UPDATE SET settings=excluded.settings,approved=0",
         version,
         dumps(settings),
+    )
+    await db.execute(
+        "INSERT INTO site_feed_settings (version, streams) VALUES ($1, $2)"
+        " ON CONFLICT(version) DO UPDATE SET streams=excluded.streams",
+        version, dumps(enabled),
     )
 
 
 async def stream_approval(db, version):
     await db.execute(
         "UPDATE site_stream_settings SET approved=1 WHERE version=$1 AND EXISTS (SELECT 1 FROM live WHERE item_id='site' AND version=$1)",
+        version,
+    )
+    await db.execute(
+        """INSERT INTO site_fields (version, key, value, approved)
+        SELECT f.version, 'feed_full_content', f.streams, 1
+        FROM site_feed_settings f JOIN live l ON l.item_id = 'site' AND l.version = f.version
+        WHERE f.version = $1 AND f.streams <> '[]'
+        ON CONFLICT(version, key) DO NOTHING""",
         version,
     )

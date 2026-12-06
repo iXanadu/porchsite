@@ -180,6 +180,7 @@ if (cd "$ROOT/cloudflare" && npx esbuild scripts/stream-parity.ts --bundle --pla
   PYTHONPATH="$ROOT/server" "$PYTHON" "$ROOT/server/scripts/stream_parity.py" "$ROOT/spec/stream-cases.json" "$TMP/streams-py.json" &&
   "$PYTHON" - "$TMP/streams-cf.json" "$TMP/streams-py.json" <<'PY'
 import json, sys
+from xml.etree import ElementTree as ET
 a, b = [json.load(open(path)) for path in sys.argv[1:]]
 if a != b:
     for look in sorted(set(a) | set(b)):
@@ -187,7 +188,18 @@ if a != b:
             if a.get(look, {}).get(page) != b.get(look, {}).get(page):
                 print(f"stream parity differs: {look}/{page}")
     sys.exit(1)
+changed, count = 0, 0
+for pages in a.values():
+    for name, body in pages.items():
+        if name.endswith(".feed") or name == "sitemap":
+            ET.fromstring(body)
+    actual = [entry.findtext("{*}id") for entry in ET.fromstring(pages["sample.feed"]).findall("{*}entry")]
+    legacy = pages["sampleLegacyIds"]
+    assert len(actual) == len(legacy)
+    changed += sum(before != after for before, after in zip(legacy, actual))
+    count += len(legacy)
 print("✓ expanded streams: all looks, archive filters, title order, feeds, search and sitemap identical")
+print(f"✓ Atom sample sites: {changed} of {count} legacy entry IDs changed")
 PY
 then :; else bad=$((bad + 1)); fi
 

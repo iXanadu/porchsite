@@ -12,6 +12,7 @@ import {SIGN_IN as BLANK} from '../src/privacy';
 import {SoftKey} from './softkey';
 import * as changes from '../src/changes';
 import * as importer from '../src/importer';
+import {sitemap} from '../src/sitemap';
 const e=env as unknown as Env, db=e.DB, actor='assistant:test', origin='https://site.example';
 const streams=(n=9)=>Array.from({length:n},(_,i)=>({id:`part-${i}`,title:`Part ${i}`,sort:i===0?'title':'date'}));
 async function publish(ids:string[]){const a=await approvals.request(db,actor,ids,'');await approvals.decide(db,a.id,Object.fromEntries(ids.map(id=>[id,{decision:'approve' as const}])),'',origin);}
@@ -38,9 +39,13 @@ it('ST-1 bounds 64 streams and retains logical settings through approval/history
  for(const row of rows){const data=JSON.parse(row.data);expect(data.streams.length).toBeLessThanOrEqual(8);expect(data.sections.length).toBeLessThanOrEqual(12);expect(data).not.toHaveProperty('archive');expect(data.streams.every((s:any)=>!('sort' in s))).toBe(true);}
 });
 it('ST-1 unseen old approval and edits never inherit the extension; stale writes leave it unchanged',async()=>{
- await content.createItem(db,actor,'site',{streams:streams(),archive:{enabled:true}},undefined);
+ const configured = streams();
+ await content.createItem(db,actor,'site',{streams:[{...configured[0],feed_full_content:true},...configured.slice(1)],archive:{enabled:true}},undefined);
  await db.prepare("INSERT INTO live (item_id,kind,version,data,published_at) SELECT id,kind,version,data,updated_at FROM items WHERE id='site'").run();
  expect((await content.siteData(db,true)).streams).toHaveLength(8);expect((await content.siteData(db,true)).archive).toMatchObject({enabled:false});
+ await db.prepare('UPDATE site_stream_settings SET approved = 1 WHERE version = 1').run();
+ expect((await content.siteData(db,true)).streams).toHaveLength(9);
+ expect(((await content.siteData(db,true)).streams as Record<string, unknown>[])[0].feed_full_content).toBeUndefined();
  await db.prepare("UPDATE items SET version=2 WHERE id='site'").run();
  expect((await content.getItem(db,'site')).data.streams).toHaveLength(8);
  await expect(content.updateItem(db,actor,'site',1,{title:'stale'})).rejects.toMatchObject({code:'version_conflict'});
@@ -100,6 +105,15 @@ it('ST-2 private archive gates before malformed queries or redirects; owner and 
   const r=await new Browser().at(path,{method,headers:{'If-None-Match':'"old"'}});expect(r.status).toBe(404);expect(r.headers.get('Location')).toBeNull();expect(r.headers.get('Cache-Control')).toBe('private, no-store, no-transform');expect(await r.text()).toBe(method==='GET'?BLANK:'');
   for(const browser of [own,read]){const r=await browser.at(path,{method});expect(r.headers.get('Cache-Control')).toBe('private, no-store, no-transform');expect(r.status).toBe(path==='/archive'?301:path.includes('bogus')||path.includes('script')||path.includes('unknown')?400:200);}
  }
+ for (const browser of [new Browser(), own, read]) for (const method of ['GET', 'HEAD']) {
+  const init = {method, headers: {'If-None-Match': '*'}};
+  const combined = await browser.at('/feed.xml', init);
+  const stream = await browser.at('/journal/feed.xml', init);
+  expect(combined.status).toBe(stream.status);
+  expect(combined.headers.get('Cache-Control')).toBe(stream.headers.get('Cache-Control'));
+  expect(combined.headers.get('ETag')).toBe(stream.headers.get('ETag'));
+  if (method === 'HEAD' || combined.status === 404) expect(await combined.text()).toBe(await stream.text());
+ }
  for(const browser of [own,read])expect(await(await browser.at('/archive/?stream=missing')).text()).toContain(`<link rel="canonical" href="${origin}/archive/">`);
  for(const [browser,authorized] of [[own,true],[read,true],[new Browser(),false]] as const)for(const path of ['/archive/?sort=bogus','/archive/index.md?tag=report','/archive/index.md?sort=bogus'])for(const method of ['GET','HEAD']){
   const r=await browser.at(path,{method,headers:{Accept:'text/markdown','If-None-Match':'*'}});
@@ -151,4 +165,107 @@ it('ar_archive_filter_exact_end rejects decoded LF/CRLF for tag and stream befor
    }
   }
  }
+});
+
+it('serves site and stream Atom from approved entries with stable ids, content and validators', async () => {
+  const source = 'https://player.example';
+  const settings = [{id: 'one', title: 'One'}, {id: 'two', title: 'Two'}];
+  const siteItem = await content.createItem(db, actor, 'site', {
+    title: 'Feed site', theme: 'personal-homepage', streams: settings, sections: ['one'],
+    embed_sources: [source],
+  }, undefined);
+  const create = (title: string, extra: Record<string, unknown> = {}) =>
+    content.createItem(db, actor, 'entry', {title, stream: 'two', date: '2026-10-17', status: 'ready', ...extra}, undefined);
+  const legacy = await create('Legacy local', {slug: 'legacy'});
+  const absolute = await create('Legacy absolute', {external_url: 'https://example.org/P%C3%A9?x=1&y=2'});
+  const relative = await create('Legacy relative', {external_url: '/about'});
+  const malformed = await create('Legacy malformed', {external_url: 'https://example.org/a\x01b'});
+  const entry = await create('Public\x01🪴 entry', {
+    slug: 'new-entry', body: '**Body**\n\n!embed[Player](https://player.example/video)', date: '2026-10-19',
+  });
+  const external = await create('External', {external_url: 'https://example.org/entry', body: 'Not a local body'});
+  await create('Unpublished item');
+  await create('Draft item', {status: 'draft'});
+  const legacyEntries = [legacy, absolute, relative, malformed];
+  const older = [];
+  for (let day = 1; day <= 16; day++) {
+    older.push(await create(`Older entry ${day}`, {stream: 'one', date: `2026-10-${String(day).padStart(2, '0')}`}));
+  }
+  await publish([siteItem.id, ...legacyEntries.map(({id}) => id), entry.id, external.id, ...older.map(({id}) => id)]);
+  await db.batch(legacyEntries.map(({id}) => db.prepare('DELETE FROM entry_feed WHERE item_id = ?').bind(id)));
+  const get = (path: string, init?: RequestInit) => handle(new Request(origin + path, init), e);
+  const read = async (path: string) => (await get(path)).text();
+  const item = (xml: string, title: string) => xml.split('<entry>').slice(1).find(part => part.includes(`<title>${title}</title>`));
+  const value = (fragment: string | undefined, tag: string) => fragment?.match(new RegExp(`<${tag}>(.*?)</${tag}>`))?.[1];
+  const feed = await get('/feed.xml');
+  const initial = await feed.text();
+  const stream = await get('/two/feed.xml');
+  expect(feed.status).toBe(200);
+  for (const h of ['Content-Type', 'Cache-Control', 'Content-Signal']) expect(feed.headers.get(h)).toBe(stream.headers.get(h));
+  const tag = feed.headers.get('ETag')!;
+  expect(tag).toBeTruthy();
+  expect((await get('/feed.xml', {headers: {'If-None-Match': tag}})).status).toBe(304);
+  const head = await get('/feed.xml', {method: 'HEAD'});
+  expect(head.headers.get('ETag')).toBe(tag);
+  expect(await head.text()).toBe('');
+  expect(initial).not.toContain('<content');
+  expect(initial).not.toMatch(/Unpublished item|Draft item|\x01/);
+  expect(initial.match(/<entry>/g)).toHaveLength(20);
+  expect(initial).toContain('<title>Older entry 3</title>');
+  expect(initial).not.toContain('<title>Older entry 2</title>');
+  expect(initial.indexOf('Public🪴 entry')).toBeLessThan(initial.indexOf('Legacy local'));
+  const ids = new Map([
+    ['Legacy local', origin + '/two/legacy/'],
+    ['Legacy absolute', 'https://example.org/P%C3%A9?x=1&amp;y=2'],
+    ['Legacy relative', origin + '/about'],
+    ['Legacy malformed', 'https://example.org/ab'],
+  ]);
+  const streamXml = await stream.text();
+  for (const [title, id] of ids) {
+    expect(value(item(initial, title), 'id')).toBe(id);
+    expect(value(item(streamXml, title), 'id')).toBe(id);
+  }
+  for (const path of ['/', '/two/', '/two/new-entry/']) {
+    const page = await read(path);
+    expect([...page.matchAll(/type="application\/atom\+xml"[^>]+href="([^"]+)"/g)].map(m => m[1]))
+      .toEqual(['/feed.xml', '/one/feed.xml', '/two/feed.xml']);
+  }
+  const proposal = await content.updateItem(db, actor, 'site', siteItem.version, {
+    streams: [settings[0], {...settings[1], path: 'reports', feed_full_content: true}],
+  });
+  expect(changes.whatChanged('site', proposal.data, siteItem.data).html).toContain('Full text in feeds');
+  expect(await read('/feed.xml')).toBe(initial);
+  await publish(['site']);
+  expect((await site.liveView(db)).site.streams[1]).not.toHaveProperty('feed_full_content');
+  const optedIn = await read('/feed.xml');
+  const full = item(optedIn, 'Public🪴 entry');
+  expect(full).toContain('<content type="html"');
+  expect(full).toContain('&lt;strong&gt;Body&lt;/strong&gt;');
+  expect(full).toContain('&lt;a href=&#34;https://player.example/video&#34;&gt;Player&lt;/a&gt;');
+  expect(full).not.toContain('iframe');
+  expect(await read('/reports/new-entry/')).toContain('<iframe');
+  expect(item(optedIn, 'External')).not.toContain('<content');
+  for (const [title, id] of ids) expect(value(item(optedIn, title), 'id')).toBe(id);
+  const before = item(initial, 'Public🪴 entry');
+  expect(value(before, 'id')).toMatch(/^urn:uuid:/);
+  expect(value(before, 'published')).toBeTruthy();
+  await content.updateItem(db, actor, entry.id, entry.version, {
+    title: 'Renamed', slug: 'renamed', external_url: 'https://example.org/renamed',
+  });
+  await content.updateItem(db, actor, absolute.id, absolute.version, {external_url: 'https://example.org/moved'});
+  await publish([entry.id, absolute.id]);
+  const edited = await read('/reports/feed.xml');
+  const after = item(edited, 'Renamed');
+  expect(value(after, 'id')).toBe(value(before, 'id'));
+  expect(value(after, 'published')).toBe(value(before, 'published'));
+  expect(value(after, 'updated')).not.toBe(value(before, 'updated'));
+  expect(after).toContain('https://example.org/renamed');
+  expect(after).not.toContain('<content');
+  expect(value(item(edited, 'Legacy absolute'), 'id')).toBe(ids.get('Legacy absolute'));
+  expect(item(edited, 'Legacy absolute')).toContain('<link href="https://example.org/moved"/>');
+  expect((await get('/feed.xml', {headers: {'If-None-Match': tag}})).status).toBe(200);
+  const controls = '\x00\x0b\ufffe\uffff\ud800';
+  const map = sitemap(await site.liveView(db, true), origin + controls);
+  for (const forbidden of controls) expect(map).not.toContain(forbidden);
+  expect(map).toContain(`<loc>${origin}/</loc>`);
 });

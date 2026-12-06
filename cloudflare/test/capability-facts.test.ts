@@ -20,17 +20,20 @@ async function rpc(token:string,method:string,params:Record<string,unknown>={},f
 }
 function ordered(x:any):any{return Array.isArray(x)?x.map(ordered):x&&typeof x==='object'?Object.fromEntries(Object.keys(x).sort().map(k=>[k,ordered(x[k])])):x;}
 async function hash(x:any){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(ordered(x))));return [...new Uint8Array(b)].map(n=>n.toString(16).padStart(2,'0')).join('');}
-it.each([false,true])('ai5 exact bounded prefix is the sole writer catalog delta, SDK=%s',async fallback=>{
+it.each([false,true])('ai5 exact bounded writer prefix and current search description, SDK=%s',async fallback=>{
  const {token}=await keys.create(db,'Fixture');const init=(await rpc(token,'initialize',{protocolVersion:'2025-06-18',capabilities:{},clientInfo:{name:'test',version:'1'}},fallback)).result;
  expect(init.instructions).toBe(facts.previous_instructions);
  const tools=(await rpc(token,'tools/list',{},fallback)).result.tools;
  const original=facts.prefix+'\n\n';expect(new TextEncoder().encode(original).length).toBe(facts.prefix_bytes);const prefix=original+costs.text+'\n\n';expect(new TextEncoder().encode(costs.text).length).toBe(costs.text_bytes);expect(new TextEncoder().encode(prefix).length).toBe(costs.combined_prefix_bytes);expect(costs.combined_prefix_bytes-facts.prefix_bytes).toBe(costs.catalog_delta_bytes);expect(costs.combined_prefix_bytes).toBeLessThanOrEqual(facts.max_prefix_bytes);
  const theme=tools.find((t:any)=>t.name==='theme_list');expect(theme.description).toBe(prefix+facts.previous_description);
  expect(tools.filter((t:any)=>t.description.includes(facts.prefix))).toHaveLength(1);
+ const search=tools.find((t:any)=>t.name==='search');
+ expect(search.description).toBe(contract.tools.find(t=>t.name==='search')!.description);
+ search.description=facts.previous_search_description;
  theme.description=facts.previous_description;expect(await hash({instructions:init.instructions,tools})).toBe(facts.previous_catalog_sha256);
  expect(await db.prepare('SELECT count(*) FROM items').first('count(*)')).toBe(0);
 });
-it.each([false,true])('ai5 published reader catalog/instructions unchanged and theme_list refused, SDK=%s',async fallback=>{
+it.each([false,true])('ai5 published reader catalog and instructions with theme_list refused, SDK=%s',async fallback=>{
  const {token}=await read.create(db,'Fixture');const init=(await rpc(token,'initialize',{protocolVersion:'2025-06-18',capabilities:{},clientInfo:{name:'test',version:'1'}},fallback)).result;
  expect(init.instructions).toBe(read.INSTRUCTIONS);expect(init.instructions).not.toContain(facts.prefix);
  const tools=(await rpc(token,'tools/list',{},fallback)).result.tools;expect(tools).toEqual(contract.tools.filter(t=>facts.restricted_names.includes(t.name)));
