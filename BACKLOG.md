@@ -242,7 +242,9 @@ crawl, agents.json, ai.txt. No demonstrated consumers for small sites.
 - **VAL-1** OPEN (found 2026-12-05, FEED-R1 security review): an entry's
   external link written protocol-relative (`//host/path`) is accepted as a
   local path. Treat it as external (or refuse it), both editions. Info
-  level: nothing private leaks and feeds stay valid.
+  level: nothing private leaks and feeds stay valid. The article JSON-LD
+  image resolver has the same gap (AF-9 security review), but the write
+  path refuses such covers today.
 - **OPS-1** OPEN (found 2026-11-07): nothing retires worktrees. Every
   review, test and baseline run made its own (`porchsite-<item>-<role>`,
   about 640 MB each with node_modules and build output). 434 had piled up

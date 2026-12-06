@@ -1,3 +1,5 @@
+import {ProjectionWriter,reviewedProjection} from './theme-projection';
+import type {ArticleProjection} from './public-projection';
 import {deferFields,extendFields} from "./deferred-fields";
 import {lazyValues} from './lazy-values';
 /**
@@ -320,9 +322,11 @@ for (const theme of Object.values(THEMES)) {
   for (const template of [...Object.values(theme.pages), ...Object.values(theme.partials)]) Mustache.parse(template);
 }
 
-export function render(t: Theme, page: string, view: Data, policy?: { sources: unknown; origin: string },cacheable=true): string {
+export function render(t: Theme, page: string, view: Data, policy?: { sources: unknown; origin: string },cacheable=true,projection?:{article?:Partial<ArticleProjection>}): string {
   if (t.manifest?.heading_ids === true || t.manifest?.body_h1_as_h2 === true) view = headingBodies(view, t.manifest.heading_ids === true, t.manifest.body_h1_as_h2 === true);
-  const rendered=cacheable?Mustache.render(t.pages[page],view,t.partials):new Mustache.Writer().render(t.pages[page],view,t.partials);
+  const writer=projection?.article&&reviewedProjection(t)?new ProjectionWriter(view.entry,cacheable):undefined;
+  const rendered=writer?writer.render(t.pages[page],view,t.partials):cacheable?Mustache.render(t.pages[page],view,t.partials):new Mustache.Writer().render(t.pages[page],view,t.partials);
+  if(writer&&projection?.article)Object.assign(projection.article,writer.article);
   const withFeed = view.site?.title ? advertiseFeed(rendered, view.site.title) : rendered;
   return finishEmbeds(withFeed, policy?.sources, policy?.origin, view);
 }

@@ -1,3 +1,4 @@
+from .public_projection import with_article_projection, article_projection
 from . import owner_review
 from .owner_review import value as rv, source as rs, heading as rh, link as rl
 from .agent_markdown import markdown_document
@@ -455,7 +456,8 @@ async def themed_page(req: Request, cx: Context, path: str, grant=None) -> Respo
     if e and e.get("external_url"):
         return redirect(e["external_url"], 302)
     if e:
-        return await page(render(t, "entry", views.entry_view(v, e, release, origin), policy))
+        projection={'entryId':e['id'],'origin':cx.site_url or ''}
+        return with_article_projection(await page(render(t,"entry",views.entry_view(v,e,release,origin),policy,projection={'article':projection})),projection)
     search = _SEARCH.search(path)
     if search:
         return _file(search_index(v, search.group(1)))
@@ -1806,9 +1808,9 @@ async def _route_inner(req: Request, cx: Context) -> Response:
                 },
             )
         if _ENTRY.search(path) and m == "GET":
-            page = builtin.entry_page(await content_view(req,cx), path, origin_of(req))
+            page = builtin.entry_page(await content_view(req,cx), path, origin_of(req),cx.site_url or "")
             if page:
-                return await owner_site_page(cx.db, req, page)
+                return with_article_projection(await owner_site_page(cx.db, req, page),article_projection(page))
 
         img = _IMG.search(path)
         if img and m == "GET":

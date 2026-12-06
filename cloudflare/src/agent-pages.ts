@@ -1,6 +1,7 @@
 /** Public data twins. The caller must run the private-site gate first. */
 import { structuredBlock,structuredViewBlock } from './structured-data';
 import { markdownDocument } from './agent-markdown';
+import {articleProjection} from './public-projection';
 import { markdownPath, pagePath, pageQuery, representation, sessionRequest } from './public-http';
 type Route=(req:Request)=>Promise<Response>;
 const MD={'Content-Type':'text/markdown; charset=utf-8','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; base-uri 'none'; frame-ancestors 'none'",'Link':'</llms.txt>; rel="describedby"'};
@@ -38,7 +39,7 @@ export async function agentPage(req:Request,route:Route,map:()=>Promise<Response
   let visitorHTML=original;
   if(!view&&sessionRequest(req)){const visitor=await route(anonymous(req,path,true));if(!isHTML(visitor))return visitor;visitorHTML=await visitor.text();}
   const canonical=new URL(path+pageQuery(req,path),req.url).href;
-  const data=view?structuredViewBlock(await view(),canonical):structuredBlock(visitorHTML,canonical);
+  const data=view?structuredViewBlock(await view(),canonical,articleProjection(response)):structuredBlock(visitorHTML,canonical);
   const body=original.replace('</head>',`${data}<link rel="alternate" type="text/markdown" href="${copy.replace(/&/g,'&amp;')}"></head>`);
   return new Response(body,{status:200,headers});
 }

@@ -3,6 +3,7 @@ import re
 from starlette.requests import Request
 from starlette.responses import Response
 from .agent_markdown import markdown_document
+from .public_projection import article_projection
 from .public_http import markdown_path, page_path, page_query, representation, session_request
 
 from .structured_data import structured_block, structured_view_block
@@ -63,6 +64,6 @@ async def agent_page(req, route, map_response, origin, not_found, view=None):
             return visitor
         visitor_html = visitor.body.decode()
     canonical=origin+path+page_query(req,path)
-    data = structured_view_block(await view(),canonical) if view is not None else structured_block(visitor_html,canonical)
+    data = structured_view_block(await view(),canonical,article_projection(response)) if view is not None else structured_block(visitor_html,canonical)
     body = original.replace('</head>', data+'<link rel="alternate" type="text/markdown" href="'+copy.replace('&', '&amp;')+'"></head>', 1)
     return Response(body, headers=headers)

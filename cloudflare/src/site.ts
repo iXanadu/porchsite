@@ -1,3 +1,4 @@
+import {withArticleProjection} from './public-projection';
 import { siteFeedLink, streamItems } from "./theme";
 import { archiveMain, type ArchiveFilter } from "./archive";
 import { sourceData } from "./embed-storage";
@@ -254,7 +255,7 @@ export function home(v: SiteView, origin = ""): Response {
 }
 
 /** An entry's page, at its address (/<stream path>/<slug>/). */
-export function entryPage(v: SiteView, address: string, origin = ""): Response | null {
+export function entryPage(v: SiteView, address: string, origin = "", canonicalOrigin=""): Response | null {
   const e = v.entries.find((x) => x.page === address);
   if (!e) return null;
   // A post that lives elsewhere has no page here; its address goes there.
@@ -265,7 +266,7 @@ export function entryPage(v: SiteView, address: string, origin = ""): Response |
   }${e.cover ? html`<img class="cover" src="${e.cover}" alt="${e.cover_alt}">` : ""}${
     (e.stats ?? []).length ? html`<div class="stats">${e.stats.map((x: Data) => html`<div class="stat"><b>${x.value}</b><span>${x.label}</span></div>`)}</div>` : ""
   }${raw(body)}${e.tags.length ? html`<p class="tags">${e.tags.map((t: string) => html`<span class="meta">#${t}</span> `)}</p>` : ""}</article>`;
-  return page(v, `${e.title} · ${v.site.title}`, e.summary || e.title, main, "entry", e.id, origin, body);
+  return withArticleProjection(page(v, `${e.title} · ${v.site.title}`, e.summary || e.title, main, "entry", e.id, origin, body),{entryId:e.id,origin:canonicalOrigin,description:!!e.summary,datePublished:true,image:!!e.cover});
 }
 
 /**

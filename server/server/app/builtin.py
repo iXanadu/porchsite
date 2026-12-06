@@ -1,3 +1,4 @@
+from .public_projection import with_article_projection
 """The built-in look: the public site when the site item names no installed
 theme (its default, "built-in"). Every word on it comes from content (SPEC
 §6). Port of the page half of cloudflare/src/site.ts (home, entryPage,
@@ -196,7 +197,7 @@ def home(v: SiteView, origin: str = "") -> Response:
     )
 
 
-def entry_page(v: SiteView, address: str, origin: str = "") -> Response | None:
+def entry_page(v: SiteView, address: str, origin: str = "", canonical_origin="") -> Response | None:
     """An entry's page, at its address (/<stream path>/<slug>/)."""
     e = next((x for x in v.entries if x["page"] == address), None)
     if not e:
@@ -230,7 +231,7 @@ def entry_page(v: SiteView, address: str, origin: str = "") -> Response | None:
         f'<div class="meta">{esc(long_date(e["date"]))}</div><h1>{esc(e["title"])}</h1>'
         f"{summary}{cover}{stats_html}{body}{tags}</article>"
     )
-    return page(
+    return with_article_projection(page(
         v,
         f"{e['title']} · {v.site['title']}",
         e.get("summary") or e["title"],
@@ -239,7 +240,7 @@ def entry_page(v: SiteView, address: str, origin: str = "") -> Response | None:
         e["id"],
         origin,
         body,
-    )
+    ),{'entryId':e['id'],'origin':canonical_origin,'description':bool(e.get('summary')),'datePublished':True,'image':bool(e.get('cover'))})
 
 
 _SEG = re.compile(rf"^/([a-z][a-z0-9-]{{0,29}})(/{DOT}*)?\Z")
