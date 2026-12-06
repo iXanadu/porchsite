@@ -2,6 +2,23 @@
   "about": "Every Porchsite release, newest first. cloudflare/scripts/downloads.sh refuses to build a release that has no entry here and publishes this file as /changelog.json, /changelog/ and in latest.json. Per release: release (its id, <UTC date>-<commit>), date, security (true: it fixes something an attacker could use; update soon), reconnect (true: the assistant tool list changed; remove and re-add the site's connector), migrations (the Cloudflare edition's new migration files; the server edition applies its own schema on start), changes (2-6 plain lines an assistant can read to the owner). Write the entry before building: the release id is today's UTC date and the commit being built (git rev-parse --short HEAD); commit this file after the build.",
   "releases": [
     {
+      "release": "2026.12.06-4298960",
+      "date": "2026-12-06",
+      "security": true,
+      "reconnect": true,
+      "migrations": [
+        "0029_entry_feed.sql"
+      ],
+      "rows_justification": "Approving an entry now also writes its feed record (approval time and stable id), so feed readers see edits and keep an entry's place when it is renamed. Each approved entry writes 2 more rows and reads about 42 more: one approval costs 9 rows written instead of 7, so the free plan allows about 11,100 approvals a day instead of 14,300; importing a file writes 3 more rows. Page views and feeds cost the same as before. Approved by the owner.",
+      "changes": [
+        "Your site now has one feed for everything at /feed.xml, listed first on every page. Feed readers now see your edits, and an entry keeps its place in their list when you rename it.",
+        "A stream can send its full text to feed readers once you approve it. It is off unless you turn it on; videos and other embeds appear as links.",
+        "Your assistant's search and page list answer in a few milliseconds instead of up to 180, so larger sites no longer run into the free plan's time limit. Search looks at titles, summaries and tags; your assistant reads a page to see its full text.",
+        "Entry pages now tell search engines and visiting assistants what the article is (its title, summary, date and cover picture), using only what the page already shows.",
+        "Security fixes in the software the site is built on, including one in the part that checks incoming requests. Update soon. Your assistant's tools changed, so remove the site's connector and add it again after updating."
+      ]
+    },
+    {
       "release": "2026.10.20-2e7a1a8",
       "date": "2026-10-20",
       "security": false,
