@@ -28,8 +28,8 @@
       "import_items": 3
     },
     "instrumentation": {
-      "product_sha256": "f47c524c6a8802463f2393d79ceda09a7bfe60dd882809c9a303e1ea2463822c",
-      "derived_sha256": "e15817e9e709962efe1b14beb813ff8d4851756587002d82067d98cc1c020770",
+      "product_sha256": "920f8fee5aa6669472b1fcf1bf3dc7dd1ba3cd254be8fc201ff754ea3e5f1ecc",
+      "derived_sha256": "7e7e40780eefbc9a7e7e1b4854efb854b64f17532825b76a6d5909d16a06926a",
       "adapter_sha256": "ae42ed8dafbab7841366eaa9d53e6310b2e840f590f2cd88395ca0ba35f3ba00",
       "scope_sha256": "f800676d52287caa90429e3d4be843dfd97a5a85637b13781f3510cb3ed3b554",
       "mapping": [
@@ -40,22 +40,22 @@
           "to": "./native-workers.mjs"
         },
         {
-          "start": 2001926,
-          "end": 2001944,
+          "start": 2009300,
+          "end": 2009318,
           "from": "cloudflare:workers",
           "to": "./native-workers.mjs"
         },
         {
-          "start": 2027690,
-          "end": 2027708,
+          "start": 2036754,
+          "end": 2036772,
           "from": "cloudflare:workers",
           "to": "./native-workers.mjs"
         }
       ]
     },
     "inputs_sha256": "926fd21d382877e369349b5032bfc69d29eeb62bbce9ec6e182b3881461d1906",
-    "source_sha256": "1e8ccd3e134a78f8a24459b3345e74eac6bc8933f33b29ead425ccf677f9c4f3",
-    "artifact_sha256": "f47c524c6a8802463f2393d79ceda09a7bfe60dd882809c9a303e1ea2463822c",
+    "source_sha256": "44f8381a8b54db3d04f7deeacb6188752645f13e233c03d83fdd8f9c5f1725cc",
+    "artifact_sha256": "920f8fee5aa6669472b1fcf1bf3dc7dd1ba3cd254be8fc201ff754ea3e5f1ecc",
     "budgets": {
       "rows_read": 5000000,
       "rows_written": 100000,
@@ -431,28 +431,28 @@
         "rows_written": 1
       },
       "operations/off/approval/one": {
-        "rows_read": 71,
-        "rows_written": 7
+        "rows_read": 113,
+        "rows_written": 9
       },
       "operations/on/approval/one": {
-        "rows_read": 11873,
-        "rows_written": 32
+        "rows_read": 11915,
+        "rows_written": 34
       },
       "operations/off/approval/200": {
-        "rows_read": 2260,
-        "rows_written": 604
+        "rows_read": 3695,
+        "rows_written": 1004
       },
       "operations/on/approval/200": {
-        "rows_read": 1118289,
-        "rows_written": 809
+        "rows_read": 1119724,
+        "rows_written": 1209
       },
       "operations/off/import/file": {
-        "rows_read": 201,
-        "rows_written": 22
+        "rows_read": 210,
+        "rows_written": 25
       },
       "operations/on/import/file": {
-        "rows_read": 9400,
-        "rows_written": 43
+        "rows_read": 9409,
+        "rows_written": 46
       }
     }
   }
