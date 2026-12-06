@@ -230,6 +230,13 @@ crawl, agents.json, ai.txt. No demonstrated consumers for small sites.
   matches a stream's internal title but not the menu label visitors see,
   so searching for the visible label finds nothing. Match the label too,
   both editions.
+- **TOOL-1** OPEN (found 2026-12-06, release build): two incompatible
+  suite locks share `/tmp/porchsite-suite.lock`. The repo's scripts
+  (runtime-smoke, d1-rows-check, downloads.sh) expect a directory made with
+  `mkdir`; agents running suites by hand use `lockf` on it as a file. The two
+  don't exclude each other, so a hand-run suite can overlap a release build.
+  Give the scripts one documented way to take the lock (a `with-suite-lock`
+  wrapper using `mkdir`), and use only that.
 - **VAL-1** OPEN (found 2026-12-05, FEED-R1 security review): an entry's
   external link written protocol-relative (`//host/path`) is accepted as a
   local path. Treat it as external (or refuse it), both editions. Info
