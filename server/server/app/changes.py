@@ -198,7 +198,8 @@ def _entry_name(x: Any) -> str:
     """One entry of a list, or one part of a group of settings, in a few words."""
     if isinstance(x, dict):
         if x.get("id") and x.get("title") and ("layout" in x or "dated_addresses" in x):
-            return f"{x['title']} ({x['id']}) · {'By title' if x.get('sort') == 'title' else 'Newest first'} · /{x.get('path') or x['id']}/"
+            feed = " · Full text in feeds" if x.get("feed_full_content") is True else ""
+            return f"{x['title']} ({x['id']}) · {'By title' if x.get('sort') == 'title' else 'Newest first'} · /{x.get('path') or x['id']}/{feed}"
         main = None
         for k in ("label", "title", "value", "name", "kind", "day", "from"):
             if x.get(k) is not None:

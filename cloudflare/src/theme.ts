@@ -1,3 +1,5 @@
+import {ProjectionWriter,reviewedProjection} from './theme-projection';
+import type {ArticleProjection} from './public-projection';
 import {deferFields,extendFields} from "./deferred-fields";
 import {lazyValues} from './lazy-values';
 /**
@@ -8,11 +10,12 @@ import {lazyValues} from './lazy-values';
  * carries its stream, so a theme names no stream and holds no words of its own
  * beyond its UI strings.
  */
-import { deferredBody, finishEmbeds, headingBodies } from "./embeds";
+import { bodyMarkdown, deferredBody, finishEmbeds, headingBodies } from "./embeds";
 import Mustache from "mustache";
 import { THEMES } from "./themes.gen";
 import { dateString, dateMemo } from "./date-format";
-import { markdown } from "./html";
+import { esc, markdown } from "./html";
+import { xml } from "./xml";
 import type { SiteView } from "./site";
 import { contactView, eventView, eventMemo, hoursView, noticeView, paletteCss } from "./blocks";
 import { stringsOf } from "./strings";
@@ -319,51 +322,102 @@ for (const theme of Object.values(THEMES)) {
   for (const template of [...Object.values(theme.pages), ...Object.values(theme.partials)]) Mustache.parse(template);
 }
 
-export function render(t: Theme, page: string, view: Data, policy?: { sources: unknown; origin: string },cacheable=true): string {
+export function render(t: Theme, page: string, view: Data, policy?: { sources: unknown; origin: string },cacheable=true,projection?:{article?:Partial<ArticleProjection>}): string {
   if (t.manifest?.heading_ids === true || t.manifest?.body_h1_as_h2 === true) view = headingBodies(view, t.manifest.heading_ids === true, t.manifest.body_h1_as_h2 === true);
-  const rendered=cacheable?Mustache.render(t.pages[page],view,t.partials):new Mustache.Writer().render(t.pages[page],view,t.partials);
-  return finishEmbeds(rendered, policy?.sources, policy?.origin, view);
+  const writer=projection?.article&&reviewedProjection(t)?new ProjectionWriter(view.entry,cacheable):undefined;
+  const rendered=writer?writer.render(t.pages[page],view,t.partials):cacheable?Mustache.render(t.pages[page],view,t.partials):new Mustache.Writer().render(t.pages[page],view,t.partials);
+  if(writer&&projection?.article)Object.assign(projection.article,writer.article);
+  const withFeed = view.site?.title ? advertiseFeed(rendered, view.site.title) : rendered;
+  return finishEmbeds(withFeed, policy?.sources, policy?.origin, view);
 }
 
 const STATIC_TYPES: Record<string, string> = { css: "text/css; charset=utf-8", js: "text/javascript; charset=utf-8" };
 
-const xml = (v: unknown) => String(v ?? "").replace(/[&<>"']/g, (c) => ESC[c]);
+export const siteFeedLink = (title: string) =>
+  `<link rel="alternate" type="application/atom+xml" title="${esc(title)}" href="/feed.xml">\n`;
 
-/** A stream's Atom feed: its newest 20 entries (feeds belong to the site, not the theme). */
-export function feed(v: SiteView, streamPath: string, origin: string): Response | null {
-  const stream = streams(v.site).find((x) => x.path === streamPath);
-  if (!stream) return null;
-  const items = v.entries.filter((e) => e.stream === stream.id).slice(0, 20);
-  const updated = items.length ? `${items[0].date}T12:00:00Z` : new Date(0).toISOString();
+function advertiseFeed(body: string, title: string): string {
+  let index = 0;
+  for (const token of body.matchAll(/<!--[^]*?-->|<(head|html|!doctype)(?:\s[^>]*|)>/gi)) {
+    if (!token[1]) continue;
+    index = token.index + token[0].length;
+    if (token[1].toLowerCase() === "head") break;
+  }
+  return body.slice(0, index) + siteFeedLink(title) + body.slice(index);
+}
+
+const atomText = (v: unknown) => xml(String(v ?? ""), ESC);
+
+export function feedContentStreams(v: SiteView, path: string | null): Set<string> {
+  const configured = v.site.streams as Data[];
+  if (path !== null) {
+    const stream = configured.find((item) => (item.path || item.id) === path);
+    return new Set(stream?.feed_full_content ? [stream.id] : []);
+  }
+  return new Set(configured.filter((stream) => stream.feed_full_content).map((stream) => stream.id));
+}
+
+function atomId(id: string, origin: string): string {
+  if (id.startsWith("//")) return origin.slice(0, origin.indexOf(":") + 1) + id;
+  if (id.startsWith("/")) return origin + id;
+  if (id.startsWith("#")) return origin + "/" + id;
+  return id;
+}
+
+export function feed(
+  v: SiteView, streamPath: string | null, origin: string, look?: Theme | null,
+  fullContent = feedContentStreams(v, streamPath),
+): Response | null {
+  const stream = streamPath === null ? undefined : streams(v.site).find((x) => x.path === streamPath);
+  if (streamPath !== null && !stream) return null;
+  const items = (stream ? v.entries.filter((e) => e.stream === stream.id) : v.entries).slice(0, 20);
   const handle = v.site.handle ? `@${v.site.handle}` : "";
-  // An assistant's stream is "<assistant> for @owner"; the owner's own is "@owner".
-  const author = stream.author ? (handle ? `${stream.author} for ${handle}` : stream.author) : handle || v.site.owner_name || v.site.title;
-  const subtitle = stream.feed_subtitle
+  const author = stream?.author ? (handle ? `${stream.author} for ${handle}` : stream.author) : handle || v.site.owner_name || v.site.title;
+  const subtitle = stream?.feed_subtitle
     ? stream.author && stream.byline
       ? `${stream.feed_subtitle}, ${stream.byline}.`
       : stream.feed_subtitle
-    : stream.byline;
+    : stream?.byline;
+  let latest = "1970-01-01T00:00:00.000Z";
+  let latestKey = "";
+  const entries = items.map((e) => {
+    const url = e.external_url || `${origin}${e.url}`;
+    const metadata = v.feed_metadata?.[e.id];
+    const id = atomId(metadata?.atom_id ?? (e.external_url || e.url), origin);
+    const at = v.approved_at?.[e.id] || `${e.date}T12:00:00Z`;
+    const atKey = at.length === 20 ? at.slice(0, -1) + ".000Z" : at;
+    if (atKey > latestKey) {
+      latest = at;
+      latestKey = atKey;
+    }
+    const published = metadata?.published_at || at;
+    let content = "";
+    if (fullContent.size && !e.external_url && fullContent.has(e.stream)) {
+      const fragment = bodyMarkdown(e.body, undefined,
+        look?.manifest.heading_ids === true, look?.manifest.body_h1_as_h2 === true);
+      content = `<content type="html" xml:base="${atomText(origin + e.page)}">${atomText(finishEmbeds(fragment))}</content>\n`;
+    }
+    return `<entry>
+<title>${atomText(e.title)}</title>
+<link href="${atomText(url)}"/>
+<id>${atomText(id)}</id>
+<updated>${atomText(at)}</updated>
+<published>${atomText(published)}</published>
+<summary>${atomText(e.summary)}</summary>
+${content}</entry>
+`;
+  }).join("");
+  const title = stream ? `${stream.nav_label} · ${v.site.title}` : v.site.title;
+  const archive = atomText(origin + (stream?.archive_url ?? "/"));
   const body = `<?xml version="1.0" encoding="utf-8"?>
 <feed xmlns="http://www.w3.org/2005/Atom">
-<title>${xml(stream.nav_label)} · ${xml(v.site.title)}</title>
-${subtitle ? `<subtitle>${xml(subtitle)}</subtitle>\n` : ""}<link href="${origin}${stream.feed_url}" rel="self"/>
-<link href="${origin}${stream.archive_url}"/>
-<id>${origin}${stream.archive_url}</id>
-<updated>${updated}</updated>
-<author><name>${xml(author)}</name></author>
-${items
-  .map((e) => {
-    const url = e.external_url || `${origin}${e.url}`;
-    return `<entry>
-<title>${xml(e.title)}</title>
-<link href="${xml(url)}"/>
-<id>${xml(url)}</id>
-<updated>${e.date}T12:00:00Z</updated>
-<summary>${xml(e.summary)}</summary>
-</entry>
-`;
-  })
-  .join("")}</feed>
+<title>${atomText(title)}</title>
+${subtitle ? `<subtitle>${atomText(subtitle)}</subtitle>\n` : ""}<link href="${atomText(origin + (stream?.feed_url ?? "/feed.xml"))}" rel="self"/>
+<link href="${archive}"/>
+<id>${archive}</id>
+<updated>${atomText(latest)}</updated>
+<author><name>${atomText(author)}</name></author>
+${entries}</feed>
 `;
   return new Response(body, { headers: { "Content-Type": "application/atom+xml; charset=utf-8", "Cache-Control": "public, max-age=300" } });
 }

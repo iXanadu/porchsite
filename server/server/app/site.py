@@ -20,6 +20,7 @@ from .content import validate
 from .db import Db, now
 from .embed_storage import source_data
 from .media import LOCAL, size_of
+from .stream_settings import include_feed_settings
 from .theme import render, static_file
 
 Data = dict[str, Any]
@@ -47,6 +48,16 @@ async def proposed_view(
     published on top of what's live (an approval's items); [] is the live site.
     `ready` names an entry to show even if it is a draft (the writing desk's
     preview)."""
+    include_feed = discovery == "feed"
+    extra = ", f.atom_id, f.published_at AS first_publication" if include_feed else ""
+    feed_rows = (
+        " LEFT JOIN entry_feed f ON f.item_id = l.item_id AND l.kind = 'entry'"
+        " WHERE l.kind IN ('site', 'entry')" if include_feed else ""
+    )
+    live = await db.fetch(
+        f"SELECT l.*, i.created_at{extra} FROM live l LEFT JOIN items i ON i.id = l.item_id{feed_rows}"
+        ' ORDER BY l.item_id COLLATE "C"'
+    )
     rows: dict[str, Data] = {
         r["item_id"]: {
             "id": r["item_id"],
@@ -57,12 +68,9 @@ async def proposed_view(
             "created": r["created_at"] or "",
             "version": r["version"],
         }
-        for r in await db.fetch(
-            "SELECT l.*, i.created_at FROM live l LEFT JOIN items i ON i.id = l.item_id"
-            ' ORDER BY l.item_id COLLATE "C"'
-        )
+        for r in live
     }
-    at = now()
+    at = now() if changes else ""
     for c in changes:
         rev = await db.fetchrow(
             "SELECT r.data, r.deleted, i.kind, i.slug, i.created_at FROM revisions r JOIN items i ON i.id = r.item_id"
@@ -90,11 +98,28 @@ async def proposed_view(
         shown["data"] = {**shown["data"], "status": "ready"}
     site_row = rows.get(SITE_ID)
     reuse = approved if not changes and not ready and site_row and approved and approved.get("site") and approved.get("site_rows") and isinstance(approved.get("shares"), list) and approved.get("site_version") == site_row["version"] and approved.get("raw_site") == site_row["data"] else None
-    site = validate("site", reuse["site"] if reuse else await source_data(db, SITE_ID, site_row["version"], site_row["data"], not any(c["id"] == SITE_ID for c in changes)) if site_row else {})
+    site_data = {}
+    if reuse:
+        site_data = reuse["site"]
+        if include_feed:
+            setting = next((value for kind, key, value in reuse["site_rows"]
+                            if kind == "field" and key == "feed_full_content"), None)
+            if setting and setting[1]:
+                site_data = include_feed_settings(site_data, setting[0])
+    elif site_row:
+        site_data = await source_data(db, SITE_ID, site_row["version"], site_row["data"],
+                                      not any(c["id"] == SITE_ID for c in changes), include_feed or bool(changes))
+    site = validate("site", site_data)
     v = view(site, [r for r in rows.values() if r["kind"] != "site"])
     visible = {SITE_ID, *(e["id"] for e in v.entries), *(c["id"] for c in v.cards), *(n["id"] for n in v.notes)}
     visible_rows = {identifier: row for identifier, row in rows.items() if identifier in visible}
     v.approved_at = {identifier: r["published_at"] for identifier, r in visible_rows.items()}
+    if include_feed:
+        v.feed_metadata = {
+            r["item_id"]: {"atom_id": r["atom_id"],
+                          "published_at": r["first_publication"]}
+            for r in live if r["atom_id"]
+        }
     if discovery:
         return v  # XML needs no share cards, image sizes or display-clock formatting.
     v.share_cards = {

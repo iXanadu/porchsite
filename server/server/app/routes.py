@@ -1,3 +1,4 @@
+from .public_projection import with_article_projection, article_projection
 from . import owner_review
 from .owner_review import value as rv, source as rs, heading as rh, link as rl
 from .agent_markdown import markdown_document
@@ -65,7 +66,7 @@ from . import (
 from .db import Db
 from .errors import ApiError
 from .html import esc, nonce, redirect, respond
-from .theme import BEACON_JS, feed, render, search_index, static_file
+from .theme import BEACON_JS, feed, feed_content_streams, render, search_index, static_file
 
 OWNER_CSS = (
     """
@@ -410,11 +411,21 @@ _ARCH = re.compile(r"^/([a-z][a-z0-9-]{0,29})/(?:tags/([a-z0-9-]{1,30})/)?\Z")
 
 async def themed_page(req: Request, cx: Context, path: str, grant=None) -> Response | None:
     """Public pages through the site's theme, or None for the built-in look."""
-    is_public = path in ("/", "/archive") or re.match(r"^/(e|static)/", path) or _PUBLIC.search(path)
+    atom = _FEED.search(path) if path.endswith("/feed.xml") else None
+    is_feed = path == "/feed.xml" or atom is not None
+    is_public = is_feed or path in ("/", "/archive") or re.match(r"^/(e|static)/", path) or _PUBLIC.search(path)
     if not is_public:
         return None
-    v = await content_view(req,cx,grant=grant)
+    v = await content_view(req, cx, discovery="feed" if is_feed else False, grant=grant)
     origin = origin_of(req)
+    if is_feed:
+        stream = atom.group(1) if atom else None
+        enabled = feed_content_streams(v, stream)
+        look = await themes.load(cx.db, str(v.site["theme"])) if enabled else None
+        response = _file(feed(v, stream, origin, look, enabled))
+        if response is None and (state := getattr(cx, "_read", None)) is not None:
+            state.pop("view", None)
+        return response
     if path in ("/archive/", "/archive") and v.site.get("archive", {}).get("enabled"):
         try:
             filters = archive_filter(req.query_params.multi_items())
@@ -432,10 +443,6 @@ async def themed_page(req: Request, cx: Context, path: str, grant=None) -> Respo
         moved = next((x for x in v.entries if x["slug"] == old.group(1)), None)
         if moved:
             return redirect(moved.get("external_url") or moved["page"], 301)
-    # Feeds are the site's own, whatever its look.
-    atom = _FEED.search(path)
-    if atom:
-        return _file(feed(v, atom.group(1), origin))
     t = await themes.load(cx.db, str(v.site["theme"]))
     if not t:
         return None
@@ -449,7 +456,8 @@ async def themed_page(req: Request, cx: Context, path: str, grant=None) -> Respo
     if e and e.get("external_url"):
         return redirect(e["external_url"], 302)
     if e:
-        return await page(render(t, "entry", views.entry_view(v, e, release, origin), policy))
+        projection={'entryId':e['id'],'origin':cx.site_url or ''}
+        return with_article_projection(await page(render(t,"entry",views.entry_view(v,e,release,origin),policy,projection={'article':projection})),projection)
     search = _SEARCH.search(path)
     if search:
         return _file(search_index(v, search.group(1)))
@@ -1800,9 +1808,9 @@ async def _route_inner(req: Request, cx: Context) -> Response:
                 },
             )
         if _ENTRY.search(path) and m == "GET":
-            page = builtin.entry_page(await content_view(req,cx), path, origin_of(req))
+            page = builtin.entry_page(await content_view(req,cx), path, origin_of(req),cx.site_url or "")
             if page:
-                return await owner_site_page(cx.db, req, page)
+                return with_article_projection(await owner_site_page(cx.db, req, page),article_projection(page))
 
         img = _IMG.search(path)
         if img and m == "GET":

@@ -80,15 +80,6 @@ Prefixes: `CF-` Cloudflare edition, `SV-` server edition, `TH-` themes,
    Hand's hosted A/B found no /collect regression to fix (a55686c mean
    7.7 ms vs 3f0141a 8.3). Branch kept for reference; not shipped.
 
-11. **AF-9** OPEN (owner, 2026-10-18, visiting-assistant test): every page's
-   JSON-LD is WebPage or CollectionPage (cloudflare/src/structured-data.ts).
-   Entries should be Article or BlogPosting with headline, author,
-   datePublished, dateModified and image, both editions.
-   IN-PROGRESS: spec e95829c (visible fields only, invariant 23). The
-   first build cost entry pages +8.2 ms (a separate template parse cache);
-   4c1f190 shares the warmed cache and entry pages now measure +0.25 ms
-   (no HOLD). Ships alone as an AF-9-only candidate (cards off) once all
-   four CPU classes pass.
 12. **AF-10** OPEN (owner, 2026-10-18, same test): in a list page's Markdown
    copy (index.md), cards run together as long link labels. Each card
    should be its own list item: `- [Title](url): summary`.
@@ -132,16 +123,12 @@ Prefixes: `CF-` Cloudflare edition, `SV-` server edition, `TH-` themes,
    upgrade check can still flake until they age out of the window).
 
 ## BLOCKING
-- **RA-12** IN-PROGRESS (found 2026-10-19; branch ra12-skills): the Grok Bot template's skills are
-  stuck at 2026.10.13-7bde887, 43 releases behind, 4 of them security
-  releases. They also lack the required free-limit counseling and the
-  AI-training choice. They live in the template and in a separate,
-  hand-deployed skills Worker on porchsite.dev/skills. Neither is in this
-  repo or in any release step, so new owners get stale guidance. Fix
-  staged: the skills live in cloudflare/downloads/skills/, every release
-  pins and publishes them, and the downloads Worker serves
-  porchsite.dev/skills/. Left: the owner's yes, a release, then moving the
-  route off the hand-deployed Worker.
+- **RA-12** IN-PROGRESS (found 2026-10-19): the Grok Bot template's skills
+  were stuck at 2026.10.13-7bde887. Since 2026.10.20-2e7a1a8 every release
+  pins and publishes them, porchsite.dev/skills* is served by the
+  downloads Worker, and the skills publish check passes in full. Left:
+  retire the old hand-deployed skills Worker (kept as the rollback,
+  route-less) on or after 2026-10-21.
 
 ## STAGE 4 (2026-10-15, after S3-6/S3-7): what a real listing site needs
 Found building a single-property listing site on the live release.
@@ -221,6 +208,60 @@ crawl, agents.json, ai.txt. No demonstrated consumers for small sites.
   diaries don't crowd the home page.
 
 ## DEGRADING
+- **OPS-2** OPEN (found 2026-11-30): server-edition installs with a hot
+  standby need the multi-host DSN form,
+  `postgresql://USER@primary:5432,standby:5432/DB?target_session_attrs=read-write`
+  (asyncpg >= 0.30, our floor, supports it). The production install was
+  switched 2026-12-05. Left: document the form in the install notes.
+- **FLEET-1** IN-PROGRESS (found 2026-11-30, owner): an operator's status
+  site run on this engine drifts out of date. Diagnosed 2026-12-05: one
+  assistant publishes by hand, so newer reports are skipped and guide
+  pages stay at their first draft; the CPU failure in CF-30 blocks it from
+  listing the site first (fixed by CF-30, unreleased). Gap list sent to that assistant. Left: release,
+  then confirm the gaps closed.
+- **SEC-2** OPEN (found 2026-12-05, split from SEC-1): the Worker ships
+  @modelcontextprotocol/server 2.0.0 (pinned exactly by agents 0.24.0)
+  with two advisories, fixed in 2.3.0. Getting there means agents 0.35, a
+  breaking change on the sign-in and MCP transport path. Threat model,
+  then upgrade, both with security review. Both advisories are reachable only after sign-in
+  (checked 2026-12-05). Also: an application-side request byte cap is
+  possible on 2.0.0 and is not set today.
+- **CF-31** OPEN (found 2026-12-05, CF-30 security review): MCP search
+  matches a stream's internal title but not the menu label visitors see,
+  so searching for the visible label finds nothing. Match the label too,
+  both editions.
+- **TOOL-1** OPEN (found 2026-12-06, release build): two incompatible
+  suite locks share `/tmp/porchsite-suite.lock`. The repo's scripts
+  (runtime-smoke, d1-rows-check, downloads.sh) expect a directory made with
+  `mkdir`; agents running suites by hand use `lockf` on it as a file. The two
+  don't exclude each other, so a hand-run suite can overlap a release build.
+  Give the scripts one documented way to take the lock (a `with-suite-lock`
+  wrapper using `mkdir`), and use only that.
+- **VAL-1** OPEN (found 2026-12-05, FEED-R1 security review): an entry's
+  external link written protocol-relative (`//host/path`) is accepted as a
+  local path. Treat it as external (or refuse it), both editions. Info
+  level: nothing private leaks and feeds stay valid. The article JSON-LD
+  image resolver has the same gap (AF-9 security review), but the write
+  path refuses such covers today.
+- **OPS-1** OPEN (found 2026-11-07): nothing retires worktrees. Every
+  review, test and baseline run made its own (`porchsite-<item>-<role>`,
+  about 640 MB each with node_modules and build output). 434 had piled up
+  (46 GB) before a manual cleanup removed 426. Rule, at each sprint close
+  and before each release: the PM removes every worktree that is clean,
+  or holds only untracked build output, and whose HEAD is on origin/main
+  or on a branch (`git worktree remove`, then `git worktree prune`). A
+  detached HEAD that no branch contains gets a local
+  `refs/archive/wt/<name>` ref first. Keep anything with uncommitted
+  edits, and name it in the sprint report. Reviewers use one worktree per
+  seat, reset to each SHA under review, not one per SHA. Pre-deploy
+  database dumps (`<site>.<UTC>.sql`) stay for 30 days after the next
+  good release, then go. Done when the rule is in the PM close steps and
+  a sprint closes with no stale worktrees left.
+- **TEST-2** OPEN (found 2026-10-20): the release build runs vitest
+  directly, so the node checks in `npm test` (beacon, heading, recovery,
+  alerts page, theme version, skills) are not release gates. The skills
+  build itself still runs and refuses on bad input. Fix: run `npm test`
+  (or those checks) in downloads.sh.
 - **DEP-2** OPEN: moving the agents package to its current major version
   changes the MCP runtime the Worker ships (it pulls a newer MCP server).
   Needs its own spec, security review and an MCP parity check; keep it

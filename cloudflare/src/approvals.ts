@@ -1,5 +1,6 @@
 import { invalidation } from "./public-artifacts";
-import { streamApproval } from "./stream-settings";
+import { rememberFeedEntries } from "./feed-storage";
+import { feedSettingsApproval, streamApproval } from "./stream-settings";
 import { fieldsApproval, privateApproval, trainingApproval } from "./site-fields";
 import { storedData, sourceData, sourceApproval, migrateSources } from "./embed-storage";
 /**
@@ -191,7 +192,7 @@ export async function decide(
       }
       checkEmbedOrigin(item, origin);
       stmts.push(liveStmt(db, item, at));
-      if (item.kind === "site") stmts.push(streamApproval(db, item.version), sourceApproval(db, item.version), fieldsApproval(db, item.version), privateApproval(db,item.version), trainingApproval(db,item.version));
+      if (item.kind === "site") stmts.push(...approveSite(db, item.version));
       going.push(item);
       it.status = "published";
       published.push(item.id);
@@ -203,6 +204,11 @@ export async function decide(
   if (a.items.every((i) => i.status !== "pending")) a.decided_at = at;
   stmts.push(updateStmt(db, a));
   if (published.length) {
+    const ids = feedEntriesAffected(going);
+    if (ids === null || ids.length) {
+      stmts.unshift(rememberFeedEntries(db, ids));
+      stmts.push(rememberFeedEntries(db, ids));
+    }
     stmts.push(...invalidation(db));
     stmts.push(
       db
@@ -212,6 +218,16 @@ export async function decide(
   }
   await db.batch(stmts);
   return { approval: await get(db, id), published };
+}
+
+function feedEntriesAffected(items: Item[]): string[] | null {
+  return items.some((item) => item.kind === "site") ? null
+    : items.filter((item) => item.kind === "entry").map((item) => item.id);
+}
+
+function approveSite(db: D1Database, version: number): D1PreparedStatement[] {
+  return [streamApproval(db, version), feedSettingsApproval(db, version), sourceApproval(db, version),
+    fieldsApproval(db, version), privateApproval(db, version), trainingApproval(db, version)];
 }
 
 function liveStmt(db: D1Database, item: Item, at: string): D1PreparedStatement {
@@ -257,7 +273,12 @@ export async function publishNow(db: D1Database, items: { id: string; version: n
   if (!going.length) return [];
   await checkPublic(db, await liveWith(db, going));
   const at = now();
-  const stmts = going.flatMap(i => i.kind === "site" ? [liveStmt(db, i, at), streamApproval(db, i.version), sourceApproval(db, i.version), fieldsApproval(db, i.version), privateApproval(db,i.version), trainingApproval(db,i.version)] : [liveStmt(db, i, at)]);
+  const stmts = going.flatMap(i => [liveStmt(db, i, at), ...(i.kind === "site" ? approveSite(db, i.version) : [])]);
+  const ids = feedEntriesAffected(going);
+  if (ids === null || ids.length) {
+    stmts.unshift(rememberFeedEntries(db, ids));
+    stmts.push(rememberFeedEntries(db, ids));
+  }
   for (const a of await listRaw(db, "pending")) {
     let touched = false;
     for (const it of a.items) {

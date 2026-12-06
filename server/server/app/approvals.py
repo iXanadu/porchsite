@@ -20,11 +20,13 @@ from .db import Db, dumps, now, transaction
 from .embed_storage import migrate_sources, source_approval, source_data, stored_data
 from .stream_settings import stream_approval
 from .errors import ApiError
+from .feed_storage import remember_feed_entries
 from .site_fields import fields_approval
 from .visibility import check_public
 
 Approval = dict[str, Any]
 DECISIONS = ("approve", "changes", "deny", "later")
+_FEED_PUBLICATION_LOCK = 0x5175_FEED
 
 
 def _to_approval(r: Any) -> Approval:
@@ -171,10 +173,12 @@ async def decide(
     exact version the owner saw; an item edited since is refused, not published.
     Returns {approval, published}."""
     await migrate_sources(db)
-    a = await get(db, id)
     published: list[str] = []
-    at = now()
     async with transaction(db) as c:
+        await c.execute("SELECT pg_advisory_xact_lock($1)", _FEED_PUBLICATION_LOCK)
+        a = await get(c, id)
+        at = now()
+        going = []
         for it in a["items"]:
             d = decisions.get(it["id"])
             if not d or d.get("decision") == "later" or it["status"] != "pending":
@@ -194,11 +198,12 @@ async def decide(
                     continue
                 shown = {**dict(row), "data": dumps(await source_data(c, row["id"], row["version"], json.loads(row["data"])))}
                 _check_embed_origin(shown, origin)
-                await _go_live(c, row, at)
+                going.append(row)
                 it["status"] = "published"
                 published.append(row["id"])
         # Nothing public may name a private card: refused before anything changes.
         if published:
+            await _publish_rows(c, going, at)
             await check_public(c, await live_rows(c))
         a["decision_note"] = u16slice(overall, 0, 2000) or a["decision_note"]
         if all(i["status"] != "pending" for i in a["items"]):
@@ -218,6 +223,18 @@ async def decide(
                 at,
             )
     return {"approval": await get(db, id), "published": published}
+
+
+async def _publish_rows(c: Any, rows, at: str) -> None:
+    ids = None if any(row["kind"] == "site" for row in rows) else [
+        row["id"] for row in rows if row["kind"] == "entry"
+    ]
+    if ids is None or ids:
+        await remember_feed_entries(c, ids)
+    for row in rows:
+        await _go_live(c, row, at)
+    if ids is None or ids:
+        await remember_feed_entries(c, ids)
 
 
 async def _go_live(c: Any, row: Any, at: str) -> None:
@@ -262,8 +279,9 @@ async def publish_now(db: Db, items: "list[dict[str, Any]]", note: str, origin: 
     await migrate_sources(db)
     if not items:
         return []
-    at = now()
     async with transaction(db) as c:
+        await c.execute("SELECT pg_advisory_xact_lock($1)", _FEED_PUBLICATION_LOCK)
+        at = now()
         going = []
         for want in items:
             row = await c.fetchrow("SELECT * FROM items WHERE id = $1 FOR UPDATE", want["id"])
@@ -280,7 +298,7 @@ async def publish_now(db: Db, items: "list[dict[str, Any]]", note: str, origin: 
         for row in going:
             shown = {**dict(row), "data": dumps(await source_data(c, row["id"], row["version"], json.loads(row["data"])))}
             _check_embed_origin(shown, origin)
-            await _go_live(c, row, at)
+        await _publish_rows(c, going, at)
         await check_public(c, await live_rows(c))
         for a in await _list_raw(c, "pending"):
             touched = False

@@ -1,3 +1,4 @@
+from .public_projection import with_article_projection
 """The built-in look: the public site when the site item names no installed
 theme (its default, "built-in"). Every word on it comes from content (SPEC
 §6). Port of the page half of cloudflare/src/site.ts (home, entryPage,
@@ -20,7 +21,7 @@ from .html import esc, markdown, redirect, respond
 Data = dict[str, Any]
 
 from server.spec.archive import archive_main
-from server.spec.theme import stream_items
+from server.spec.theme import site_feed_link, stream_items
 
 CSS = """
 :root{--bg:#f6f4ef;--card:#fffdf8;--ink:#1d1f1c;--body:#363a34;--muted:#5b6159;--rule:#ddd8cc;--accent:#2f5d50}
@@ -58,7 +59,7 @@ def _page_html(
     canonical_html = f'<link rel="canonical" href="{esc(canonical)}">' if canonical else ""
     owner = f"{esc(s['owner_name'])} · " if s.get("owner_name") else ""
     return (
-        '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">\n'
+        f'<!doctype html><html lang="en"><head>{site_feed_link(s["title"])}<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">\n'
         f'<title>{esc(title)}</title><meta name="description" content="{esc(description)}"><meta property="og:title" content="{esc(title)}">\n'
         f'<meta property="og:description" content="{esc(description)}"><style>{CSS}</style>{canonical_html}</head>\n'
         f'<body data-kind="{esc(kind)}" data-id="{esc(id)}"><div class="wrap"><header><a class="logo" href="/">{esc(s["title"])}</a><nav>{links}</nav></header><main>{main}</main>\n'
@@ -196,7 +197,7 @@ def home(v: SiteView, origin: str = "") -> Response:
     )
 
 
-def entry_page(v: SiteView, address: str, origin: str = "") -> Response | None:
+def entry_page(v: SiteView, address: str, origin: str = "", canonical_origin="") -> Response | None:
     """An entry's page, at its address (/<stream path>/<slug>/)."""
     e = next((x for x in v.entries if x["page"] == address), None)
     if not e:
@@ -230,7 +231,7 @@ def entry_page(v: SiteView, address: str, origin: str = "") -> Response | None:
         f'<div class="meta">{esc(long_date(e["date"]))}</div><h1>{esc(e["title"])}</h1>'
         f"{summary}{cover}{stats_html}{body}{tags}</article>"
     )
-    return page(
+    return with_article_projection(page(
         v,
         f"{e['title']} · {v.site['title']}",
         e.get("summary") or e["title"],
@@ -239,7 +240,7 @@ def entry_page(v: SiteView, address: str, origin: str = "") -> Response | None:
         e["id"],
         origin,
         body,
-    )
+    ),{'entryId':e['id'],'origin':canonical_origin,'description':bool(e.get('summary')),'datePublished':True,'image':bool(e.get('cover'))})
 
 
 _SEG = re.compile(rf"^/([a-z][a-z0-9-]{{0,29}})(/{DOT}*)?\Z")

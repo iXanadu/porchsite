@@ -8,10 +8,12 @@ from urllib.parse import parse_qsl, urlencode, urlsplit
 from ada_url import URL
 from server.spec import theme as views
 from . import site, themes, theme, builtin, check as checker
+from .content import validate
+from .stream_settings import checked_settings
 from server.spec.archive import archive_filter as _archive_filter
-from .agent_markdown import markdown_document, visible_document_text
+from .agent_markdown import markdown_document
 from .public_http import markdown_path, page_path
-from .read_unicode import read_nfc, read_normalize
+from .read_unicode import read_normalize
 from .db import dumps
 from .errors import ApiError
 from .read_keys import INSTRUCTIONS, restricted
@@ -46,7 +48,7 @@ def _valid_text(value):
 
 
 def _normalize(value):
-    return read_normalize(value)
+    return value.lower() if value.isascii() else read_normalize(value)
 
 
 def _origin(principal):
@@ -147,9 +149,9 @@ def _cursor(value=None):
     try:
         payload = value[4:]
         cursor = json.loads(base64.urlsafe_b64decode(payload+'='*((4-len(payload)%4)%4)))
-        if not isinstance(cursor, dict) or len(cursor) != 5 or type(cursor.get('v')) is not int or cursor['v'] != 1 or not isinstance(cursor.get('last'), str) or re.search(r'[\\%#?\x00-\x20\x7f]', cursor['last']) or not page_path(cursor['last']) or not all(isinstance(cursor.get(k), str) and re.fullmatch(r'[a-f0-9]{64}', cursor[k]) for k in ('filter', 'corpus', 'principal')):
+        if not isinstance(cursor, dict) or len(cursor) != 5 or type(cursor.get('v')) is not int or cursor['v'] not in (1, 2) or not isinstance(cursor.get('last'), str) or re.search(r'[\\%#?\x00-\x20\x7f]', cursor['last']) or not page_path(cursor['last']) or not all(isinstance(cursor.get(k), str) and re.fullmatch(r'[a-f0-9]{64}', cursor[k]) for k in ('filter', 'corpus', 'principal')):
             _invalid('Invalid cursor.')
-        ordered = dict(v=1, last=cursor['last'], filter=cursor['filter'], corpus=cursor['corpus'], principal=cursor['principal'])
+        ordered = dict(v=cursor['v'], last=cursor['last'], filter=cursor['filter'], corpus=cursor['corpus'], principal=cursor['principal'])
         if _encode(ordered) != value:
             _invalid('Invalid cursor.')
         return ordered
@@ -173,26 +175,7 @@ async def _snapshot(db, principal):
     installed = await db.fetchval('SELECT installed_at FROM themes WHERE name=$1', str(v.site['theme'])) or ''
     ids = {e['id'] for e in v.entries}
     stamp = _digest([origin, v.site, v.entries, v.cards, v.notes, v.approved_at, v.updated, list(v.hero_size), {k: value for k, value in v.share_cards.items() if k in ids}, t, installed])
-    changed = _maximum([*v.approved_at.values(), installed])
-    return dict(origin=origin, v=v, t=t, installed=installed, stamp=stamp, changed=changed, at=v.now.timestamp()*1000, by_path={e['page']: e for e in v.entries})
-
-
-def _paths(s):
-    v, t, changed, installed = s['v'], s['t'], s['changed'], s['installed']
-    if not v.approved_at.get('site'):
-        return []
-    pages = [dict(path='/', title=str(v.site['title']), changed_at=changed)]
-    if v.site.get('archive', {}).get('enabled'):
-        pages.append(dict(path='/archive/', title=str(v.site['archive']['title']), changed_at=changed))
-    if t:
-        for stream in views.streams(v.site):
-            pages.append(dict(path=stream['archive_url'], title=stream['title'], changed_at=changed))
-            for tag in dict.fromkeys(tag for e in v.entries if e['stream'] == stream['id'] for tag in e['tags']):
-                pages.append(dict(path=stream['archive_url']+'tags/'+tag+'/', title=tag, changed_at=changed))
-    for e in v.entries:
-        if not e.get('external_url'):
-            pages.append(dict(path=e['page'], title=str(e['title']), changed_at=_maximum([v.approved_at['site'], v.approved_at.get(e['id'], ''), installed])))
-    return sorted({p['path']: p for p in pages}.values(), key=lambda p: read_nfc(p['path']).encode())
+    return dict(origin=origin, v=v, t=t, stamp=stamp, at=v.now.timestamp()*1000, by_path={e['page']: e for e in v.entries})
 
 
 async def _document(s, path):
@@ -219,7 +202,7 @@ async def _document(s, path):
         return None
     canonical = origin+path
     doc = markdown_document(html, canonical)
-    return dict(path=path, canonical_url=canonical, title=doc['title'], changed_at=_maximum([v.approved_at['site'], v.approved_at.get(e['id'], ''), s['installed']]) if e else s['changed'], markdown=doc['markdown'], text=visible_document_text(html), tags=list(e['tags']) if e else [], **({'date': str(e['date'])} if e else {}))
+    return dict(path=path, canonical_url=canonical, title=doc['title'], markdown=doc['markdown'], tags=list(e['tags']) if e else [], **({'date': str(e['date'])} if e else {}))
 
 
 async def _unchanged(db, s, principal):
@@ -227,60 +210,166 @@ async def _unchanged(db, s, principal):
     return int(_clock().timestamp()//60) == int(s['at']//60000) and current['stamp'] == s['stamp']
 
 
-async def _corpus(db, principal):
-    s = await _snapshot(db, principal)
-    docs = []
-    for p in _paths(s):
-        doc = await _document(s, p['path'])
-        if doc:
-            docs.append(doc)
-    return s, docs, _digest([[d['path'], d['title'], d['changed_at'], d['text']] for d in docs])
+_METADATA_SQL = """
+    SELECT 'site' AS kind, 'site' AS key, json_build_object(
+        'title', l.data::json->'title', 'theme', l.data::json->'theme',
+        'streams', l.data::json->'streams', 'entries_title', l.data::json->'entries_title',
+        'archive', l.data::json->'archive')::text AS value, l.published_at
+    FROM live l WHERE l.item_id='site'
+    UNION ALL SELECT 'settings', '', s.settings, ''
+    FROM live l JOIN site_stream_settings s ON s.version=l.version AND s.approved=1
+    WHERE l.item_id='site'
+    UNION ALL SELECT 'look', name, NULL, installed_at FROM themes
+    UNION ALL SELECT 'entry', l.slug, json_build_array(l.data::json->'title', l.data::json->'summary',
+        l.data::json->'tags', l.data::json->'stream', COALESCE(l.data::json->>'external_url','')!='', l.item_id)::text,
+        l.published_at
+    FROM live l WHERE l.kind='entry' AND l.data::json->>'status' IS DISTINCT FROM 'draft'
+    UNION ALL SELECT 'date', item_id, NULL, published_at FROM live
+    WHERE kind='card' AND data::json->>'visibility' IS DISTINCT FROM 'private'
+    UNION ALL SELECT 'date', item_id, NULL, published_at FROM (
+        SELECT l.item_id, l.published_at FROM live l LEFT JOIN items i ON i.id=l.item_id
+        WHERE l.kind='note' ORDER BY (l.data::json->>'date') COLLATE "C" DESC,
+            COALESCE(i.created_at,'') COLLATE "C" DESC, l.item_id COLLATE "C" LIMIT 12
+    ) notes
+"""
+
+
+async def _metadata(db):
+    rows = await db.fetch(_METADATA_SQL)
+    site_row = next((row for row in rows if row['kind'] == 'site'), None)
+    if site_row is None:
+        return '', {}, []
+    site_date = site_row['published_at']
+    data = {k: v for k, v in json.loads(site_row['value']).items() if v is not None}
+    settings = next((row for row in rows if row['kind'] == 'settings'), None)
+    if settings:
+        try:
+            data.update(checked_settings(json.loads(settings['value'])))
+        except (ValueError, TypeError):
+            raise ApiError(422, 'invalid', 'Stored stream settings do not validate.') from None
+    approved = validate('site', data)
+    title, look = approved['title'], approved['theme']
+    looks = {row['key']: row['published_at'] for row in rows if row['kind'] == 'look'}
+    installed = looks.get(look, '')
+    archive_look = themes.is_built_in(look) or themes.ALIASES.get(look, look) in looks
+    streams = {stream['id']: stream for stream in approved['streams']}
+    default_stream = approved['streams'][0]
+    dates = [('site', site_date)]
+    entries = []
+    for row in rows:
+        if row['kind'] == 'date':
+            dates.append((row['key'], row['published_at']))
+        if row['kind'] != 'entry':
+            continue
+        label, summary, tags, stream_id, external, item_id = json.loads(row['value'])
+        dates.append((item_id, row['published_at']))
+        stream = streams.get(stream_id, default_stream)
+        path = '/' + (stream['path'] or stream['id']) + '/' + str(row['key']) + '/'
+        if not page_path(path):
+            continue
+        tags = tags or []
+        entries.append(dict(path=path, title=label or '', changed_at=_maximum([site_date, row['published_at'], installed]),
+                            stream=stream['id'], tags=tags, external=external, fields=[label or '', summary or '', *tags, stream['title']]))
+    newest = _maximum([*(at for _, at in sorted(dates)), installed])
+    pages = {}
+
+    def add(path, label):
+        pages[path] = dict(path=path, title=label, changed_at=newest)
+
+    add('/', title)
+    if approved['archive']['enabled']:
+        add('/archive/', approved['archive']['title'])
+    if archive_look:
+        for stream in streams.values():
+            add('/' + (stream['path'] or stream['id']) + '/', stream['title'])
+        for entry in entries:
+            stream = streams[entry['stream']]
+            for tag in entry['tags']:
+                add('/' + (stream['path'] or stream['id']) + '/tags/' + tag + '/', tag)
+    return title, pages, sorted(entries, key=lambda entry: entry['path'])
+
+
+def _match(fields, terms):
+    text = _normalize(' '.join(fields))
+    if all(term in text for term in terms):
+        return next(field for field in fields if any(term in _normalize(field) for term in terms))
+    return None
+
+
+def _corpus_digest(pages, entries):
+    return _digest([sorted(pages.items()), [
+        [e['path'], e['changed_at'], e['external'], e['stream'], e['fields']] for e in entries
+    ]])
+
+
+def _stale():
+    return ApiError(409, 'cursor_stale', 'Published pages changed. Start a new listing.')
 
 
 async def _slice(db, args, principal, search_query=None):
     limit = _limit(args)
-    selected_filter = _filters(args) if search_query is None else None
+    filters = _filters(args) if search_query is None else None
     cursor = _cursor(args['cursor']) if 'cursor' in args else None
     if 'cursor' in args and args['cursor'] is None:
         _invalid('Invalid cursor.')
-    query = ['pages_list', selected_filter] if search_query is None else ['search', search_query]
+    query = ['pages_list', filters] if filters is not None else ['search', search_query]
     filter_digest, principal_digest = _digest(query), _binding(principal)
     if cursor and (cursor['filter'] != filter_digest or cursor['principal'] != principal_digest):
         _invalid('Invalid cursor.')
-    for attempt in range(1 if cursor else 2):
-        s, docs, generation = await _corpus(db, principal)
+    if cursor and cursor['v'] == 1:
+        raise _stale()
+    _origin(principal)
+    terms = re.split(WORD_SPACE, search_query) if search_query is not None else None
+    for _ in range(1 if cursor else 2):
+        title, pages, entries = await _metadata(db)
+        generation = _corpus_digest(pages, entries)
         if cursor and cursor['corpus'] != generation:
-            raise ApiError(409, 'cursor_stale', 'Published pages changed. Start a new listing.')
-        rows = docs
-        if selected_filter is not None:
-            f = selected_filter
-            if f['stream'] or f['tag'] or f['since']:
-                def keep(doc):
-                    e = s['by_path'].get(doc['path'])
-                    return e is not None and not e.get('external_url') and (not f['stream'] or e['stream'] == f['stream']) and (not f['tag'] or f['tag'] in e['tags']) and (not f['since'] or _after(doc['changed_at'], f['since']))
-                rows = [d for d in docs if keep(d)]
-        else:
-            terms = re.split(WORD_SPACE, search_query)
-            def matches(doc):
-                text = _normalize(doc['title']+' '+doc['text'])
-                return all(term in text for term in terms)
-            rows = [d for d in docs if matches(d)]
-        if cursor and not any(d['path'] == cursor['last'] for d in rows):
+            raise _stale()
+        hits = {}
+        if filters is None or not any(filters.values()):
+            for path, page in pages.items():
+                excerpt = _match([page['title']], terms) if terms else None
+                if terms is None or excerpt is not None:
+                    hits[path] = (page, excerpt)
+        for entry in entries:
+            path = entry['path']
+            if filters is not None:
+                if (entry['external'] or filters['stream'] and entry['stream'] != filters['stream']
+                    or filters['tag'] and filters['tag'] not in entry['tags']
+                    or filters['since'] and not _after(entry['changed_at'], filters['since'])):
+                    continue
+                hits[path] = (entry, None)
+            else:
+                excerpt = _match(entry['fields'], terms)
+                if excerpt is None:
+                    continue
+                if not entry['external']:
+                    hits[path] = (entry, excerpt)
+                archive = path[:path.index('/', 1)+1]
+                for parent in ['/archive/', archive, *(archive+'tags/'+tag+'/' for tag in entry['tags'])]:
+                    if parent in pages:
+                        hits.setdefault(parent, (pages[parent], excerpt))
+        if cursor and cursor['last'] not in hits:
             _invalid('Invalid cursor.')
-        remaining = [d for d in rows if read_nfc(d['path']).encode() > cursor['last'].encode()] if cursor else rows
-        selected = remaining[:limit]
-        next_cursor = _encode(dict(v=1, last=selected[-1]['path'], filter=filter_digest, corpus=generation, principal=principal_digest)) if len(remaining) > limit else None
-        if not await _unchanged(db, s, principal):
-            if cursor:
-                raise ApiError(409, 'cursor_stale', 'Published pages changed. Start a new listing.')
-            continue
-        return s, selected, next_cursor
+        paths = sorted(path for path in hits if not cursor or path > cursor['last'])
+        selected = [hits[path] for path in paths[:limit]]
+        next_cursor = _encode(dict(v=2, last=paths[limit-1], filter=filter_digest, corpus=generation,
+                                   principal=principal_digest)) if len(paths) > limit else None
+        _, current_pages, current_entries = await _metadata(db)
+        if _corpus_digest(current_pages, current_entries) == generation:
+            return title, selected, next_cursor
+        if cursor:
+            raise _stale()
     raise ApiError(409, 'content_changed', 'Published pages changed. Try again.')
+
+
+def _listed_pages(selected):
+    return [{key: page[key] for key in ('path', 'title', 'changed_at')} for page, _ in selected]
 
 
 async def pages_list(db, args, principal):
     _, selected, next_cursor = await _slice(db, args, principal)
-    return dict(pages=[{k: d[k] for k in ('path', 'title', 'changed_at')} for d in selected], next_cursor=next_cursor)
+    return dict(pages=_listed_pages(selected), next_cursor=next_cursor)
 
 
 async def search(db, args, principal):
@@ -292,7 +381,8 @@ async def search(db, args, principal):
     if not query or len(trimmed) > 200:
         _invalid('Query must contain 1 to 200 Unicode scalar values.')
     _, selected, next_cursor = await _slice(db, args, principal, query)
-    return dict(results=[dict(path=d['path'], title=d['title'], excerpt=d['text'][:240]) for d in selected], next_cursor=next_cursor)
+    return dict(results=[dict(path=page['path'], title=page['title'], excerpt=excerpt[:240])
+                         for page, excerpt in selected], next_cursor=next_cursor)
 
 
 async def page_get(db, args, principal):
@@ -310,11 +400,11 @@ async def page_get(db, args, principal):
 async def state(db, args, principal=None):
     if args.get('full') is True or 'ids' in args:
         raise ApiError(403, 'unauthorized', 'Only the published page listing is available.')
-    s, selected, next_cursor = await _slice(db, {}, principal or {})
+    title, selected, next_cursor = await _slice(db, {}, principal or {})
     guide = dict(scope='published_read', tools=['site_state', 'site_check', 'page_get', 'pages_list', 'search'], description=INSTRUCTIONS)
     revision = 'published-read-'+_digest(guide)
     included = (args.get('guide') or {}).get('known_revision') != revision
-    return dict(scope='published_read', site={'title': str(s['v'].site['title']) if s['v'].approved_at.get('site') else ''}, pages=[{k: d[k] for k in ('path', 'title', 'changed_at')} for d in selected], next_cursor=next_cursor, **({'read_guide': guide} if included else {}), **({'guide': dict(revision=revision, included=included)} if 'guide' in args else {}))
+    return dict(scope='published_read', site={'title': title}, pages=_listed_pages(selected), next_cursor=next_cursor, **({'read_guide': guide} if included else {}), **({'guide': dict(revision=revision, included=included)} if 'guide' in args else {}))
 
 
 async def check(db, args, origin):

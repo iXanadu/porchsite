@@ -108,9 +108,48 @@ the stream's home `items` and `all`, archive, tag pages and search index.
 The home `latest` and feature layout's full entry remain the newest by
 date, even in a title-sorted stream; `items` remains limited to three.
 Event groups keep their existing upcoming/earlier ordering; non-event
-`others` follows the stream's sort. Feeds remain newest-date-first, limited
-to 20, independent of display order. Slugs, addresses, approval order and
-the meaning of authored dates do not change.
+`others` follows the stream's sort. Feeds use date order independently of
+display order. Slugs, addresses, approval order and the meaning of authored
+dates do not change.
+
+**Atom feeds.** `/feed.xml` and each `/<stream-path>/feed.xml` list up
+to 20 visible, approved entries in date order. The site feed includes all
+streams, including streams omitted from the home page. The site feed is
+the first Atom alternate link in public HTML. Any stream alternate links
+follow it. The site feed uses the stream feeds' existing access rules,
+response headers and conditional GET and HEAD behavior.
+Atom requests project feed entry metadata and resolve the approved full
+text setting. Ordinary page rendering adds the discovery link.
+
+An entry's Atom `updated` is its latest approval time. Its `published`
+is fixed at the first visible publication. For a legacy entry already
+visible at upgrade, use the approval time of the retained live version
+as its initial `published`. An empty feed uses the Unix epoch for its
+`updated`; other feeds use the newest approval among their emitted
+entries. Authored dates still determine selection and order.
+
+New entries use a permanently assigned UUID URN as their Atom id.
+Legacy entries retain their existing ids when those ids are valid absolute
+IRIs. Resolve a relative legacy value against the site origin and remove
+XML-forbidden characters at serialization. An entry has the same id in both
+feeds, even after edits. Local legacy ids use the feed's origin as before.
+The alternate link continues to follow the current address. Feed identity
+and publication metadata survive unpublishing and reapproval. The approval
+transaction captures existing metadata before its live record or stream
+settings change. Capturing an untouched legacy entry retains its feed
+bytes. A staged feed setting cannot take effect through an approval made
+by a runtime that cannot show that setting to the owner.
+
+An approved stream can set `feed_full_content: true` (default `false`).
+The owner sees full text in feeds listed for that stream in the review.
+Both feeds then include HTML content for that stream's local entries,
+using the sanitized Markdown body and the entry look's heading settings.
+Embeds use their ordinary HTTPS link fallback with no frames. External
+entries keep their summaries and omit content even when enabled. With
+this setting off, existing stream feed bytes change only for timestamps,
+identity metadata and the XML character rules. Remove characters
+excluded by XML 1.0 when serializing feeds and the sitemap. Content
+validation and the HTML projection keep their existing character rules.
 
 **All-stream archive.** The site setting
 `archive: {enabled: boolean, title: string}` defaults to
@@ -4239,10 +4278,13 @@ explicit public layout above; private assertions must not be loosened.
 ### AF-5: structured facts in every look
 
 Every successful anonymous public HTML page has engine-produced JSON-LD
-from its actual approved visible view. The base is schema.org WebPage with
-`@context: "https://schema.org"`, `@type: "WebPage"`, canonical `url`,
-visible page `name` and visible `description` when present. Archive and tag
-pages use CollectionPage and may list the entries visibly present there.
+from its actual approved visitor view. The ordinary base is schema.org
+WebPage with `@context: "https://schema.org"`, `@type: "WebPage"`, canonical
+`url`, visible page `name` and visible `description` when present. AF-9
+replaces the base type on real local stream-entry pages with BlogPosting;
+its Article fallback applies only to a supported standalone article, not a
+new content kind or an inferred home-page article. Archive and tag pages
+use CollectionPage and may list the entries visibly present there.
 Every look, including installed looks, is covered; a look without specific
 business facts still gets the accurate base object. Look names alone are
 not evidence that a business, person, event, offer or review exists.
@@ -5025,7 +5067,7 @@ and event grouping. Reading a stored date is not itself a clock dependency.
 | Stored entry/note date; approval-based updated label | Fixed date formatting and `site.updated` from visible publication timestamps do not advance with now. No current relative-date helper or current-year footer exists. Literal “3 days ago” or a literal copyright year in approved text/template is static text. |
 | Future relative dates or generated current year | A new helper must register its actual next label-change boundary: elapsed-time thresholds for duration-based labels; valid local calendar boundaries for Today/Yesterday/day labels; the declared clock's New Year for a generated year. Do not claim one midnight rule covers all relative-date functions. It is not an existing feature added by this amendment. |
 | Future scheduled publish/unpublish or timed visibility | Future-dated entry metadata is NOT scheduled publication today: approved live entries already appear. Do not hide them until their date. If scheduling is later introduced, its next effective visibility/access change must be represented in current facts and evaluated before any 304 or body, including wildcard conditionals; ownership/approval may never be bypassed by the time plan. |
-| Feed, robots, sitemap, map and structured metadata | Current feed timestamps come from stored entry dates (empty-feed epoch is fixed); sitemap dates come from approvals; robots from approved policy; map/JSON-LD from published fields. These have no clock component merely because the site has hours or events elsewhere. Static/unshaped 404 bodies likewise gain no clock input. |
+| Feed, robots, sitemap, map and structured metadata | Feed timestamps and sitemap dates come from stored approvals (the empty-feed epoch is fixed); robots from approved policy; map/JSON-LD from published fields. These have no clock component merely because the site has hours or events elsewhere. Static/unshaped 404 bodies likewise gain no clock input. |
 
 For HTML, include time-dependent classes/attributes as well as visible text.
 Mechanical Markdown copies follow the actual visitor HTML projection:
@@ -5321,7 +5363,7 @@ The named cases implement the corresponding numbered invariant above.
 | 20 | `af_mention_card_projection` | Mention cards expose only displayed name and description. |
 | 21 | `af_reserved_and_unpublished_paths` | No AF copies or map entries for owner/protocol/capability or unpublished paths; AG-6 owner-session negotiation is the sole review exception and remains absent from maps. |
 | 22 | `af_map_links_resolve` | Public map entries resolve to anonymous HTML 200; §11 private map entries resolve to that valid principal's published HTML 200 and private copy. |
-| 23 | `af_jsonld_visible_fields` | Structured facts use only existing approved visible fields; paired browser tests prove inline data or the discovered same-origin twin under unchanged CSP. |
+| 23 | `af_jsonld_visible_fields` | Structured facts use only existing approved visible fields; paired browser tests prove inline data or the discovered same-origin twin under unchanged CSP. Stream entries use the AF-9 BlogPosting base and visible headline; a hidden date gives no datePublished, no visible modified label gives no dateModified, and hidden author/image give no corresponding property. |
 | 24 | `af_markdown_visible_text` | Markdown omits fields and items absent from the visitor page. |
 | 25 | `af_frozen_wrappers` | Engine-authored words stay fixed across owner payload changes. |
 | 26 | `af_no_imperative_interpolation` | Owner data never enters engine-authored instruction language. |
@@ -5522,8 +5564,8 @@ the live version. A missing private site item does not reveal drafts.
 | Tool | Inputs and result |
 | --- | --- |
 | `page_get(path)` | A same-site published page, `{path, canonical_url, title, date?, tags, markdown}`. Markdown is the same title/date/tags/visible body as its reader HTML, using AF-3's mechanical converter and wrappers. |
-| `pages_list(stream?, tag?, since?, cursor?, limit?)` | `{pages:[{path,title,changed_at}], next_cursor}` over published local entry pages, plus home and enabled archives when no entry filter is supplied. No external entry URL is fetched or treated as a local page. |
-| `search(query, cursor?, limit?)` | `{results:[{path,title,excerpt}], next_cursor}` from the same authorized published corpus; substring terms must all match title or visible text, case-insensitively, with no stemming/ranking claim. Excerpts are at most 240 Unicode scalar values of owner text. |
+| `pages_list(stream?, tag?, since?, cursor?, limit?)` | `{pages:[{path,title,changed_at}], next_cursor}` over approved titles and publication times for local entry pages, plus home and enabled archives when no entry filter is supplied. No external entry URL is fetched or treated as a local page. |
+| `search(query, cursor?, limit?)` | `{results:[{path,title,excerpt}], next_cursor}` from the same authorized published corpus; substring terms must all match approved title, summary, tags or stream label, case-insensitively. Use page_get for the full reader text. Excerpts are at most 240 Unicode scalar values of a matched field. |
 | `site_state(full?, ids?, guide?)` with a published-read key | A restricted `{scope:"published_read", site:{title}, pages:[{path,title,changed_at}], next_cursor, guide?}` using the bounded listing below. `full:true` or `ids` is refused before any draft lookup; it never invokes the writer state loader. The fixed guide is the restricted read guide, with the existing guide-reuse contract. |
 | `site_check(deep?)` with a published-read key | The existing quick/deep result shape over the live approved graph only; missing draft targets are ordinary missing published links. Existing crawl limits and incomplete-crawl reporting apply. No live mutation, remote fetch, drafts or owner routes. |
 
@@ -5548,6 +5590,19 @@ locale, database collation or score. `stream` and `tag` have the existing
 published route grammar. `since` is an RFC3339 UTC timestamp and selects
 `changed_at > since`; timestamps are facts, not access grants.
 
+Use the approved site, combined archive, stream and tag labels as titles for
+their respective pages. Entry titles and search fields come from the same
+approved fields as feed entries and archive cards. A home page matches its
+site title. An archive matches its own label or the fields of one of the
+entries it lists, including external entries listed on that archive. No
+search crosses from one entry to another to satisfy all terms. For an entry
+match, use the first field that matches any term, in title, summary, stored
+tag and stream-label order. An archive label takes precedence over an entry
+match, then the first matching member in canonical path order breaks ties.
+Private sites use these same projections after authorization. Do not read
+rendered HTML, entry bodies, theme display fields or drafts for metadata
+search or listing. No index is stored.
+
 For an entry, `changed_at` is the maximum existing UTC `published_at` of its
 live version and live site dependencies, plus the active installed theme's
 `installed_at` when present. For home/archive/tag listings use the maximum
@@ -5558,8 +5613,9 @@ the authoritative representation-change check (media metadata repairs need
 not invent publication timestamps).
 
 Pagination uses a versioned base64url JSON cursor containing last path,
-query/filter digest and a digest of the current reader-visible listing and
-search corpus (not hidden raw rows). Cap encoded
+query/filter digest and a digest of the approved listing metadata and
+search fields. Recognize a valid, same-principal, same-filter cursor from the
+rendered-corpus version as stale. Cap encoded
 cursor input at 2048 bytes; parse strictly. Bind it to the current principal
 id and scope with an engine-computed digest. A cursor never authorizes a
 read, contains a credential, or bypasses fresh filtering. If the published
@@ -5570,21 +5626,17 @@ an unmarked partial answer. No private cursor or body is persisted by the
 engine. Restricted `site_state` uses the same default 20-row bound and cursor
 as a first `pages_list` call; callers use `pages_list` for continuation.
 
-Each result is rendered from one reader snapshot. Recheck its visible
-publication/theme dependencies before returning. A supplied cursor remains
-strict: a changed corpus or display-clock minute returns `cursor_stale`.
-Without a supplied cursor, `site_state`, `pages_list` and `search` discard a
-changed snapshot/corpus and rebuild once, including all filtering, rendering,
-generation and next-cursor creation. Never return a mixed-clock corpus or a
-cursor from the discarded attempt. A second change returns `content_changed`,
-not `cursor_stale`. A single-page read likewise retries one changed snapshot,
-then refuses with `content_changed` if it changes again. Paired
-`ag_read_cursorless_restart` cases inject a minute crossing mid-build, prove
-one successful complete restart, strict supplied-cursor refusal, and bounded
-failure under repeated changes; publication/removal and revocation protections
-remain strict. Revocation is still rechecked by the outer tool boundary
-immediately before protected return. These checks do not store a private body
-or extend authorization across requests.
+Each metadata result uses one approved snapshot. Recheck its publication
+and theme dependencies before returning. Do not bind metadata to the display
+clock. If a supplied cursor's snapshot changes during the request, return
+`cursor_stale`. Without a cursor, discard the changed snapshot and repeat
+once, including the filtering and next-cursor generation. A second
+change returns `content_changed`. For `page_get`, keep the reader HTML
+projection and its display-clock check. A minute crossing or changed
+dependencies discard the projection and retry once, then return
+`content_changed` if it changes again. The outer tool boundary still rechecks
+revocation immediately before protected return. The checks store no body and
+extend no authorization across requests.
 
 ### AG-4 and AG-5: HTTP Markdown and the private map
 
@@ -7234,3 +7286,205 @@ runtime source-inventory pins deliberately, then parity/conformance/real
 normal entry and actual previous-runtime gates. The independent gate must
 repeat on the exact new freeze. Existing installer atomicity, watched-write
 cost, CPU and owner-approval requirements are not waived by this delta.
+
+### AF-9 and AF-10: article facts and distinct Markdown cards
+
+This amendment changes the anonymous published HTML JSON-LD and Markdown
+projection in both editions. It adds no content field, route, capability,
+authority, schema migration or third-party lookup. It does not implement a
+revision-witness optimization. Existing public/private access gates, approved
+view validation, clock proof, conditional handling and cache isolation remain
+required. AF-9 and AF-10 are implemented and reviewed as separate paired-edition
+changes. AF-9 implements the article metadata rules below. AF-10 remains
+pending, with the existing Markdown card representation retained until a
+separate candidate satisfies its correctness and performance gates.
+
+#### AF-9: an entry describes its published article
+
+A real local entry page selected from the approved anonymous view emits one
+engine-produced schema.org `BlogPosting` object instead of its generic
+`WebPage` object. Current entries belong to streams, including streams with
+custom paths, renamed streams and the existing default-stream compatibility
+mapping. Classification uses that selected entry and its stream membership,
+not a URL regex, look name, title, body text or an arbitrary HTML class.
+An external-link entry has no local article page and does not acquire one.
+
+`Article` is the fallback type only for an actual supported standalone
+article page without stream membership. There is no such extra content kind
+or route introduced here. A home page, card, event listing, stream archive,
+combined archive or tag page is not promoted to Article by this amendment.
+Their current WebPage/CollectionPage classification remains. The reference
+vocabulary is https://schema.org/BlogPosting and https://schema.org/Article;
+these are type definitions, not a promise of search-engine placement.
+
+The object uses this insertion order, shared by both editions:
+
+1. `@context`: `https://schema.org`.
+2. `@type`: `BlogPosting` (or the supported Article case above).
+3. `url`: the same canonical local article URL as the visitor page.
+4. `name`: the approved entry title, preserving the previous base property.
+5. `headline`: the same approved title.
+6. `description`: the approved summary when nonempty and present in the
+   anonymous visitor projection; otherwise omit it.
+7. `author`: only when the actual anonymous article page displays the
+   approved site `owner_name` as its owner/author name, the object
+   `{"@type":"Person","name":"<approved display name>"}`. It is the
+   site's published owner display name only. Do not substitute the site title,
+   stream byline, assistant identity, account identity, session display name,
+   contact address or a name inferred from prose. An absent display name means
+   no author property. No new author URL, email or affiliation is emitted.
+   If that look hides the name, omit author even though a published value
+   exists. No account/session lookup is permitted.
+8. `datePublished`: only when the actual anonymous article page displays
+   the entry's authored publication date, that same date in its existing
+   validated machine-readable spelling. This is the publication date supplied with the
+   approved post, matching the dated-post/feed convention; it is not a claim
+   to recover a historical first-approval timestamp. A date-only value stays
+   date-only, without an invented time or timezone. Do not substitute an
+   event's start/end, an item creation time, draft edit time or current clock.
+   If a legacy value is unavailable or invalid, omit the property. The
+   look must actually display this authored date; a hidden date means no
+   datePublished. An event date printed instead is not publication evidence.
+9. `dateModified`: only when the actual anonymous article page displays
+   an explicit last-modified value for this entry, that same value in its
+   validated machine-readable spelling. Existing live approval metadata may
+   supply it only if it is the value displayed by that look. No modified
+   label means no dateModified, even when approved_at[entry.id] exists.
+   Never substitute draft edit time, an unrelated site's update label, a
+   session value or an unprinted approval timestamp. No new modified label
+   is added by this amendment merely to populate the property.
+10. `image`: the approved entry cover used as that article's displayed hero
+    image, when one is present in the actual anonymous article projection.
+    Resolve it to an absolute HTTP(S) URL using the configured canonical
+    site origin, with the same safe URL policy as the visitor image. Omit
+    absent, hidden, rejected, credential-bearing or unsafe URLs. Do not fall
+    back to the site logo, an unrelated site hero, a generated share card,
+    an external-link target image or a privately stored media candidate.
+
+These field gates preserve invariant 23 without an exception. Establish
+visibility and semantic identity from the actual selected renderer/projection;
+a coincidental matching string elsewhere in the HTML is not evidence that
+an owner, publication date or last-modified field is shown. Installed looks
+with no reliable field provenance omit the optional property. Do not parse
+prose to invent a date or author. Visible human date formatting may have a
+validated machine-readable spelling only for the same displayed date/time;
+never add hidden time precision or a timezone the page does not establish.
+
+Optional unavailable or undisplayed fields are omitted; do not emit empty placeholders,
+`null`, invented authors, current-clock dates or inferred article bodies.
+JSON serialization, compact separators, Unicode handling and escaping of
+`<`, `>`, `&`, U+2028 and U+2029 stay byte-identical between editions.
+One existing inert data block remains; no executable script, CSP change,
+remote schema fetch or new JSON-LD endpoint is added. Literal `</script>`
+and instruction-shaped content remain escaped field data.
+
+Use the request's already-approved selected view and approval metadata.
+No extra SQL, media lookup, owner/session lookup, body reparse or network
+request may be introduced to fill these properties. Missing optional facts
+mean omission. HTML-only fallback cannot invent article metadata it cannot
+prove. Draft, pending, private and external-only entries remain excluded.
+
+#### AF-10: each visible list card has its own Markdown item (pending)
+
+Implementation status: pending as a separate change. The AF-9 article-only
+release retains the existing Markdown card representation. The requirements
+below apply to the future AF-10 implementation and are not implemented by
+AF-9. AF-9 must independently pass every declared performance class.
+
+On a page that lists cards, each visible card becomes one separate Markdown
+list item in the same visible order and section/group as visitor HTML:
+
+```markdown
+- [Title](<https://example.com/destination>): summary
+- [Another title](<https://example.com/another>): another summary
+```
+
+The angle-bracket URL form shown is the existing safe Markdown link form.
+The link label contains the visible card title only; summary, subtitle,
+price, period and badges must not be concatenated into that label. The
+summary is the card's visible description. Preserve any other visible
+card text, such as subtitle, price, period, badge and tags, after the link
+outside its label in original visible order, with ordinary escaped text
+and separate lines indented within that same list item where needed.
+Never duplicate text or discard a visible field to force a short line.
+
+A missing/unsafe link, or a mention-only card, uses `- Title: summary`
+without a link; missing summary omits the colon and empty suffix. A private
+card produces no item, name, description, URL or media. A mention-only card
+retains exactly its current restricted public fields, never its hidden URL,
+image or other private details. An image already visible in HTML retains its
+existing safe Markdown projection within the item's indented continuation;
+it is not folded into the title label. Do not fetch a link or its metadata.
+
+Recognize card boundaries/title/link/description from the actual rendered
+visible structure using explicit renderer-owned structure or an equally
+unambiguous supported-template mapping. Do not recreate the list from all
+stored card rows: grouping, visibility, clipping, template order and fields
+omitted by that look must match the HTML page. A CSS class or owner's text
+alone does not authorize exposing a field. If installed markup cannot be
+classified unambiguously, preserve its ordinary faithful Markdown projection
+rather than guessing a card title, URL or hidden summary. Supported bundled
+looks must have an unambiguous path and pass the card-format cases.
+
+This is a list-card formatting exception to the generic anchor projection;
+it does not rewrite arbitrary prose links, entry body Markdown, navigation,
+code blocks, tables, nested lists or owner review documents. Avoid double
+bullets when the source is already `ul > li`. Keep headings, section order,
+footer projection and every non-card visible byte unless an existing generic
+whitespace rule requires a boundary. Escaping must prevent a title/summary
+with brackets, newlines, backticks or Markdown syntax from creating a second
+unintended item, link, image or instruction wrapper.
+
+#### Compatibility, cost and required proof
+
+Both changes intentionally change public representation bytes. Affected HTML
+JSON-LD and Markdown ETags change with the release/projection identity; an
+old validator must not return 304 for the new representation. Cold, live,
+stored-copy HIT and response-cache paths must converge to the new exact bytes.
+The existing release/preimage/cache-key rules apply; no manual key reuse or
+unversioned persistent-copy exception. Direct `index.md`, negotiated Markdown
+and GET/HEAD conditionals remain identical in their existing contracts.
+These changes do not change approved content, training choice or access.
+
+Expected request SQL text/order/binds/count, D1 rows read and written, and
+write-operation costs are unchanged. This is an expectation until measured:
+run the current full GATE-2 page and operation matrix against the actual
+published predecessor on the combined implementation. Any increase must be
+reported and follows the normal justification/owner-approval gate. No new
+CPU or hosted performance claim follows from a formatting improvement.
+
+Before each runtime freeze, both editions must prove the requirements below
+that apply to that implemented section. Card-specific cases are AF-10 gates
+and remain pending for the AF-9-only candidate:
+
+- Shared exact JSON-LD fixtures for stream entries/custom stream paths,
+  optional missing owner/date/image, Unicode/script-breakout payloads,
+  article hero URL safety and local canonical origin. Nonarticle pages keep
+  their existing type; external-only/draft/private/pending data never leaks.
+- Edited draft does not change public article metadata; approving it changes
+  applicable selected live metadata and validator. Hidden author/date/image
+  and missing modified labels omit the corresponding properties. A look
+  hiding the authored date emits no datePublished. Unrelated approval does
+  not provide that entry's dateModified. Dates never follow the current clock or
+  event boundary merely because they are article metadata.
+- Each bundled look's visible cards, including wrapping-anchor cards and
+  already-listed cards, retain distinct list items with title-only labels.
+  Cover mention/private/no-link/unsafe-link cards, visible extra fields,
+  duplicate titles, grouping, nested formatting and escaping. No generic
+  link, code/table/body or owner-review formatting regression is accepted.
+- Byte parity for all bundled looks and expanded streams, full public/private
+  safety and conformance checks, real normal-entry HTML/Markdown/HEAD/304,
+  stored-copy/response-cache byte identity, unchanged GATE-2 costs and actual
+  previous-runtime upgrade/populated rollback. Old archived assertions stay
+  untouched; new current goldens explicitly name these intended byte changes.
+- Mutation controls must catch private-card inclusion, a draft/session author
+  source, disabled JSON escaping, summary folded back into the link label,
+  multiple cards coalesced into one item and reused old validators.
+
+Each implementation remains a paired-edition change after spec review.
+AF-9 may ship independently only after its own full validation and all four
+declared CPU classes pass; an entry-only improvement does not waive a
+regression on home HTML, Markdown or conditional requests.
+AF-9/AF-10 are separate from PERF-9a and its counter contract; changing public
+runtime sources must also deliberately update/review any strict-count source
+inventory present in the integration base, never auto-bless new hashes.

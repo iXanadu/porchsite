@@ -105,12 +105,24 @@ it('af_prebuild_bytes: corrupted body/tag pairs are discarded rather than served
  await fixture();const expected=await(await get()).text();await db.prepare("UPDATE public_artifacts SET body='CORRUPTED BODY'").run();expect(await(await get()).text()).toBe(expected);
 });
 
+function nextNewYorkFallback(): Date {
+ const earliest=Date.now()+24*60*60*1000;
+ const fallback=(year:number)=>{
+  const november=new Date(Date.UTC(year,10,1,6));
+  november.setUTCDate(1+(7-november.getUTCDay())%7);
+  return november;
+ };
+ const year=new Date(earliest).getUTCFullYear(),thisYear=fallback(year);
+ return thisYear.getTime()>=earliest?thisYear:fallback(year+1);
+}
+
 it('af_prebuild_clock: DST fallback refreshes displayed hours at the exact minute boundary',async()=>{
  const {one}=await fixture();const hours=await content.updateItem(db,actor,'site',one.version,{theme:'local-business',timezone:'America/New_York',hours:{weekly:[{day:'sun',open:'01:00',close:'01:30'}]}});await publish(hours);
+ const fallback=nextNewYorkFallback();
  vi.useFakeTimers({toFake:['Date']});
  try{
-  vi.setSystemTime(new Date('2026-11-01T05:59:30Z'));const before=await get();const closed=await before.text();expect(closed).toContain('Closed now');expect(await count()).toBe(1);
-  vi.setSystemTime(new Date('2026-11-01T06:00:00Z'));const after=await get('/',{'If-None-Match':before.headers.get('ETag')!});expect(after.status).toBe(200);expect(await after.text()).toContain('Open now');expect(after.headers.get('ETag')).not.toBe(before.headers.get('ETag'));expect(await count()).toBe(1);
+  vi.setSystemTime(fallback.getTime()-30000);const before=await get();const closed=await before.text();expect(closed).toContain('Closed now');expect(await count()).toBe(1);
+  vi.setSystemTime(fallback);const after=await get('/',{'If-None-Match':before.headers.get('ETag')!});expect(after.status).toBe(200);expect(await after.text()).toContain('Open now');expect(after.headers.get('ETag')).not.toBe(before.headers.get('ETag'));expect(await count()).toBe(1);
  }finally{vi.useRealTimers();}
 });
 
@@ -195,13 +207,15 @@ it('af_prebuild_races: an entry removed during rendering cannot be filled or del
  const pending=get('/journal/'+entry.slug+'/');await started;const gone=await content.removeItem(db,actor,entry.id,entry.version);await publish(gone);resume();const response=await pending;expect(response.status).toBe(404);expect(response.headers.has('ETag')).toBe(false);expect(await count()).toBe(0);
 });
 it('af_prebuild_clock: local midnight expires notice and event output without publishing',async()=>{
- const {one,entry}=await fixture();const dated=await content.updateItem(db,actor,'site',one.version,{theme:'event-page',timezone:'America/New_York',notice:{text:'Until midnight only',until:'2026-11-01'}});await publish(dated);
- const event=await content.updateItem(db,actor,entry.id,entry.version,{event:{start:'2026-11-01T23:59'}});await publish(event);
+ const fallback=nextNewYorkFallback(),eventDay=fallback.toISOString().slice(0,10);
+ const midnight=Date.UTC(fallback.getUTCFullYear(),10,fallback.getUTCDate()+1,5);
+ const {one,entry}=await fixture();const dated=await content.updateItem(db,actor,'site',one.version,{theme:'event-page',timezone:'America/New_York',notice:{text:'Until midnight only',until:eventDay}});await publish(dated);
+ const event=await content.updateItem(db,actor,entry.id,entry.version,{event:{start:eventDay+'T23:59'}});await publish(event);
  const {THEMES}=await import('../src/themes.gen'),themes=await import('../src/themes');const base=THEMES['event-page'];const pkg=JSON.stringify({...base,pages:{...base.pages,entry:base.pages.entry+'<span data-past="{{#entry.event.is_past}}true{{/entry.event.is_past}}{{^entry.event.is_past}}false{{/entry.event.is_past}}"></span>'}});const sum=await artifacts.digest(pkg);
  await themes.install(db,'event-page',actor,async url=>String(url)===themes.CATALOG_URL?Response.json({themes:[{name:'event-page',package:{url:'https://catalog.example/look.json',sha256:sum}}]}):new Response(pkg));
  vi.useFakeTimers({toFake:['Date']});try{
-  vi.setSystemTime(new Date('2026-11-02T04:59:30Z'));const before=await get('/journal/'+entry.slug+'/'),body=await before.text();expect(body).toContain('Until midnight only');expect(body).toContain('data-past="false"');expect(await count()).toBe(1);
-  vi.setSystemTime(new Date('2026-11-02T05:00:00Z'));const after=await get('/journal/'+entry.slug+'/',{'If-None-Match':before.headers.get('ETag')!}),next=await after.text();expect(after.status).toBe(200);expect(next).not.toContain('Until midnight only');expect(next).toContain('data-past="true"');expect(after.headers.get('ETag')).not.toBe(before.headers.get('ETag'));expect(await count()).toBe(1);
+  vi.setSystemTime(midnight-30000);const before=await get('/journal/'+entry.slug+'/'),body=await before.text();expect(body).toContain('Until midnight only');expect(body).toContain('data-past="false"');expect(await count()).toBe(1);
+  vi.setSystemTime(midnight);const after=await get('/journal/'+entry.slug+'/',{'If-None-Match':before.headers.get('ETag')!}),next=await after.text();expect(after.status).toBe(200);expect(next).not.toContain('Until midnight only');expect(next).toContain('data-past="true"');expect(after.headers.get('ETag')).not.toBe(before.headers.get('ETag'));expect(await count()).toBe(1);
  }finally{vi.useRealTimers();}
 });
 it('af_prebuild_publication_atomic: a failed post-commit builder cannot undo publication',async()=>{

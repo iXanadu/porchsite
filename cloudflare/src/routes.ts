@@ -1,3 +1,5 @@
+import {withArticleProjection,articleProjection} from './public-projection';
+import type {ArticleProjection} from './public-projection';
 import {readRevision,initialFacts} from './content-revision';
 import {dailyOwnerAuthorized,optionalD1} from './daily-limit';
 import {plan as timePlan,valid as timeValid} from './public-time';
@@ -227,13 +229,26 @@ function themedHtml(body: string, status = 200, sources?: unknown, origin = ""):
 
 /** Public pages through the site's theme, or null for the built-in look. */
 async function themedPage(req: Request, env: Env, path: string, grant?:()=>Promise<void>): Promise<Response | null> {
+  const atom = path.endsWith("/feed.xml") ? /^\/([a-z][a-z0-9-]{0,29})\/feed\.xml$/.exec(path) : null;
+  const isFeed = path === "/feed.xml" || !!atom;
   const isPublic =
-    path === "/" || path === "/archive" ||
+    isFeed || path === "/" || path === "/archive" ||
     /^\/(e|static)\//.test(path) ||
     /^\/[a-z][a-z0-9-]{0,29}\/((tags\/[a-z0-9-]{1,30}\/)|search\.json|feed\.xml|[a-z0-9-]{1,80}\/)?$/.test(path);
   if (!isPublic) return null;
-  const v = await contentView(req,env,false,grant);
+  const v = await contentView(req,env,isFeed ? "feed" : false,grant);
   const origin = new URL(req.url).origin;
+  if (isFeed) {
+    const stream = atom?.[1] ?? null;
+    const enabled = theme.feedContentStreams(v, stream);
+    const look = enabled.size ? await themes.load(env.DB, String(v.site.theme)) : null;
+    const response = theme.feed(v, stream, origin, look, enabled);
+    if (!response) {
+      const state = readStates.get(env);
+      if (state) state.view = undefined;
+    }
+    return response;
+  }
   if ((path === "/archive/" || path === "/archive") && v.site.archive?.enabled) {
     const filters = archiveFilter(new URL(req.url).searchParams);
     if (path === "/archive") return new Response(null, {status:301, headers:{Location:"/archive/"+new URL(req.url).search, "Cache-Control":"no-cache"}});
@@ -247,9 +262,6 @@ async function themedPage(req: Request, env: Env, path: string, grant?:()=>Promi
     const moved = v.entries.find((x) => x.slug === old[1]);
     if (moved) return new Response(null, { status: 301, headers: { Location: moved.external_url || moved.page } });
   }
-  // Feeds are the site's own, whatever its look.
-  const atom = /^\/([a-z][a-z0-9-]{0,29})\/feed\.xml$/.exec(path);
-  if (atom) return theme.feed(v, atom[1], origin);
   const name = await themes.load(env.DB, String(v.site.theme));
   if (!name) return null;
   const release = v.updated.replace(/[^0-9A-Za-z]/g, "") || "0";
@@ -258,7 +270,10 @@ async function themedPage(req: Request, env: Env, path: string, grant?:()=>Promi
   if (path === "/") return page(theme.render(name, "home", theme.homeView(v, release, origin), policy));
   const e = v.entries.find((x) => x.page === path);
   if (e?.external_url) return Response.redirect(e.external_url, 302);
-  if (e) return page(theme.render(name, "entry", theme.entryView(v, e, release, origin), policy));
+  if (e) {
+    const projection:ArticleProjection={entryId:e.id,origin:env.SITE_URL||''};
+    return withArticleProjection(await page(theme.render(name,"entry",theme.entryView(v,e,release,origin),policy,true,{article:projection})),projection);
+  }
   const search = /^\/([a-z][a-z0-9-]{0,29})\/search\.json$/.exec(path);
   if (search) return theme.searchIndex(v, search[1]);
   const arch = /^\/([a-z][a-z0-9-]{0,29})\/(?:tags\/([a-z0-9-]{1,30})\/)?$/.exec(path);
@@ -269,7 +284,7 @@ async function themedPage(req: Request, env: Env, path: string, grant?:()=>Promi
   return null;
 }
 
-async function contentView(req: Request, env: Env, discovery = false, grant?:()=>Promise<void>) {
+async function contentView(req: Request, env: Env, discovery: boolean | "feed" = false, grant?:()=>Promise<void>) {
   if(grant){await grant();return site.liveView(env.DB,discovery);}
   const state=readStates.get(env);
   if(state&&!state.access.isPrivate)return state.view??=site.liveView(env.DB,discovery,sessionRequest(req)?undefined:state.approved).then(v=>{if(v.site.private)throw new privacy.PrivateContentDenied();if(state.fast)v.now=new Date(state.fast.now);return v;});
@@ -1416,8 +1431,8 @@ async function routeInner(req: Request, env: Env): Promise<Response> {
       return new Response(robots(url.origin), { headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=3600" } });
     }
     if (/^\/[a-z][a-z0-9-]{0,29}\/[a-z0-9-]{1,80}\/$/.test(path) && m === "GET") {
-      const page = site.entryPage(await contentView(req,env), path, url.origin);
-      if (page) return ownerSitePage(env.DB, req, page);
+      const page = site.entryPage(await contentView(req,env), path, url.origin,env.SITE_URL||"");
+      if (page) return withArticleProjection(await ownerSitePage(env.DB, req, page),articleProjection(page));
     }
 
     const img = /^\/media\/([0-9a-f]{32}\.(?:jpg|png|webp))$/.exec(path);

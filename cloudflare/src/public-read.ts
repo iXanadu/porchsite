@@ -85,7 +85,7 @@ export function choice(req:Request,f:Facts):Choice|null{
  else if(pagePath(base)){const selected=md?'markdown':representation(req.headers.get('Accept'));if(!selected)return null;if(selected==='markdown'){kind='markdown';type='text/markdown; charset=utf-8';}}
  else return null;
  const st=f.site.streams as Record<string,any>[],paths=st.map(s=>String(s.path||s.id));
- let exists=['/','/robots.txt','/sitemap.xml','/llms.txt'].includes(base);
+ let exists=['/','/robots.txt','/sitemap.xml','/feed.xml','/llms.txt'].includes(base);
  if(base==='/archive/'&&f.site.archive.enabled)exists=true;
  if(f.entries.some(e=>!e.external&&base===`/${e.stream}/${e.slug}/`))exists=true;
  if(paths.some(p=>base===`/${p}/feed.xml`||f.themed&&(base===`/${p}/`||new RegExp('^/'+p+'/tags/[a-z0-9-]{1,30}/$').test(base))))exists=true;

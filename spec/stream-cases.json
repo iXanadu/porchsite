@@ -6,6 +6,7 @@
         "id": "part-0",
         "title": "Part 0",
         "sort": "title",
+        "feed_full_content": true,
         "dated_addresses": false
       },
       {
@@ -72,13 +73,13 @@
       "slug": "entry-0",
       "data": {
         "title": "Zulu",
-        "summary": "Escaped <summary> & text",
+        "summary": "Escaped <summary> & text\u0001",
         "date": "2026-10-17",
         "stream": "part-0",
         "tags": [
           "report"
         ],
-        "body": "A complete entry.",
+        "body": "# A complete entry\n\n!embed[Player](https://player.example/video)",
         "event": null
       }
     },
